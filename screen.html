@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>La Cuadrilla — Pantalla</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Bungee+Shade&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="screen">
+  <div class="spot spot-a"></div><div class="spot spot-b"></div>
+  <div class="curtain left"></div><div class="curtain right"></div>
+  <div class="bulbs top"></div><div class="bulbs bottom"></div>
+
+  <main>
+    <section id="lobby" class="view">
+      <header class="logo">
+        <span class="kicker">Gran Gala de Navidad</span>
+        <h1>LA&nbsp;CUADRILLA</h1>
+      </header>
+      <div class="lobby-grid">
+        <div class="join-card">
+          <div id="qr" class="qr"></div>
+          <p class="join-hint">Escanea y elige equipo</p>
+          <p class="room">SALA <b id="roomCode">····</b></p>
+          <p class="url" id="joinUrl"></p>
+        </div>
+        <div id="teamCols" class="team-cols"></div>
+      </div>
+      <div class="controls">
+        <div class="seg" id="teamsSeg">
+          <span>Equipos</span>
+          <button data-teams="2" class="on">2</button><button data-teams="3">3</button>
+        </div>
+        <label class="ctl">Segundos <select id="secs"><option>6</option><option>8</option><option selected>10</option><option>15</option></select></label>
+        <label class="ctl"><input type="checkbox" id="voice" checked> Voz</label>
+        <label class="ctl file">📂 Cargar preguntas <input type="file" id="qfile" accept=".json,application/json"></label>
+        <span class="ctl muted" id="qInfo">—</span>
+        <button id="startBtn" class="big-btn">¡Empezar!</button>
+      </div>
+      <p class="net-badge" id="netBadge"></p>
+    </section>
+
+    <section id="stage" class="view">
+      <div class="hud">
+        <span class="counter" id="qCounter"></span>
+        <div class="mini-scores" id="miniScores"></div>
+      </div>
+      <div class="countdown" id="countdown"></div>
+      <div class="qcard" id="qcard"><p id="qText"></p></div>
+      <div class="fuse" id="fuse"><div class="fuse-bar" id="fuseBar"><span class="spark">✸</span></div></div>
+      <div class="stage-main">
+        <div class="answers" id="answers"></div>
+        <div class="fastest" id="fastest"></div>
+      </div>
+      <div class="answered" id="answered"></div>
+    </section>
+
+    <section id="board" class="view">
+      <h2 class="board-title">MARCADOR</h2>
+      <div class="podium" id="podium"></div>
+      <p class="skip-hint">Espacio = continuar</p>
+    </section>
+
+    <section id="final" class="view">
+      <span class="kicker">Y los campeones de la Navidad son…</span>
+      <h2 class="winner" id="winner"></h2>
+      <div class="final-scores" id="finalScores"></div>
+      <button id="againBtn" class="big-btn">Otra partida</button>
+    </section>
+  </main>
+
+  <div id="intro" class="intro"><div class="intro-inner"><span class="intro-kicker" id="introKicker"></span><h2 class="intro-title" id="introTitle"></h2></div></div>
+
+  <script src="vendor/gsap.min.js"></script>
+  <script src="vendor/confetti.browser.js"></script>
+  <script type="module" src="js/screen.js"></script>
+</body>
+</html>

@@ -1,0 +1,376 @@
+// Pantalla del plató (portátil → proyector). Es la "autoridad" de la partida: publica el estado y puntúa.
+import { createNet, NET_MODE } from './net.js';
+import { qrcode } from '../vendor/qrcode.mjs';
+import { sfx, unlockAudio, speak } from './sfx.js';
+import { TEAMS, OPTIONS, scoreFor, shuffle, roomCode, fmtMs, esc, norm } from './common.js';
+
+const gsap = window.gsap;
+const $ = (s) => document.querySelector(s);
+const P = new URLSearchParams(location.search);
+const FAST = P.has('fast') ? 0.15 : 1; // solo para tests
+const READ_MS = 3000;
+
+const net = await createNet();
+const room = (P.get('room') || roomCode()).toUpperCase();
+const base = `rooms/${room}`;
+
+let settings = { teams: 2, seconds: 10, voice: true };
+let players = {};
+let questions = [];
+let qSource = '';
+let scores = [0, 0, 0];
+let seq = 0;
+let running = false;
+
+// ---------- utilidades ----------
+let skipFn = null;
+document.addEventListener('keydown', (e) => {
+  if (e.code === 'Space' && running) { e.preventDefault(); skipFn?.(); }
+});
+const wait = (ms) => new Promise((res) => {
+  const done = () => { clearTimeout(t); skipFn = null; res(); };
+  const t = setTimeout(done, ms * FAST);
+  skipFn = done;
+});
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms * FAST));
+
+const publish = (state) => net.set(`${base}/state`, { ...state, teams: settings.teams, seq: ++seq, room });
+
+function show(id) {
+  document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === id));
+  gsap.fromTo(`#${id}`, { opacity: 0 }, { opacity: 1, duration: 0.4 });
+}
+
+const activePlayers = () => Object.entries(players).filter(([, p]) => p && p.team < settings.teams);
+
+// ---------- lobby ----------
+function joinUrl() {
+  const u = new URL('play.html', location.href);
+  u.search = '';
+  u.searchParams.set('room', room);
+  if (NET_MODE === 'local') u.searchParams.set('net', 'local');
+  return u.toString();
+}
+
+function renderQr() {
+  const url = joinUrl();
+  const qr = qrcode(0, 'M');
+  qr.addData(url);
+  qr.make();
+  $('#qr').innerHTML = qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true });
+  $('#joinUrl').textContent = url.replace(/^https?:\/\//, '');
+  $('#roomCode').textContent = room;
+  $('#netBadge').textContent = NET_MODE === 'local'
+    ? '⚠ Modo local: solo funciona con pestañas de este navegador (configura Firebase para usar móviles)'
+    : '● Conectado a Firebase';
+  $('#netBadge').classList.toggle('warn', NET_MODE === 'local');
+}
+
+const rendered = new Set();
+function renderTeams() {
+  const cols = $('#teamCols');
+  cols.style.setProperty('--n', settings.teams);
+  cols.innerHTML = TEAMS.slice(0, settings.teams).map((t, ti) => {
+    const list = Object.entries(players).filter(([, p]) => p?.team === ti);
+    return `<div class="team-col" style="--c:${t.color}">
+      <h3><span>${t.emoji}</span>${esc(t.name)}</h3>
+      <ul>${list.map(([id, p]) => `<li data-id="${id}" title="Clic para expulsar">${esc(p.name)}</li>`).join('') || '<li class="empty">esperando…</li>'}</ul>
+    </div>`;
+  }).join('');
+  cols.querySelectorAll('li[data-id]').forEach((li) => {
+    if (!rendered.has(li.dataset.id)) {
+      rendered.add(li.dataset.id);
+      gsap.from(li, { scale: 0, rotation: gsap.utils.random(-25, 25), duration: 0.6, ease: 'back.out(2.5)' });
+      if (!running) sfx.pop();
+    }
+    li.onclick = () => { if (confirm(`¿Expulsar a ${li.textContent}?`)) net.remove(`${base}/players/${li.dataset.id}`); };
+  });
+  $('#startBtn').disabled = !questions.length;
+}
+
+function validQuestions(data) {
+  if (!Array.isArray(data)) throw new Error('El fichero debe ser una lista de preguntas');
+  return data.map((q, i) => {
+    if (!q.q || !Array.isArray(q.options) || q.options.length !== 4 || !(q.correct >= 0 && q.correct < 4)) {
+      throw new Error(`Pregunta ${i + 1} mal formada: necesita q, options (4) y correct (0-3)`);
+    }
+    return q;
+  });
+}
+
+function setQuestions(qs, source) {
+  questions = qs;
+  qSource = source;
+  $('#qInfo').textContent = `${qs.length} preguntas · ${source}`;
+  renderTeams();
+}
+
+async function initLobby() {
+  await net.remove(base);
+  renderQr();
+  try {
+    setQuestions(validQuestions(await (await fetch('data/ejemplo.json')).json()), 'ejemplo');
+  } catch (e) { $('#qInfo').textContent = 'No hay preguntas de ejemplo'; }
+
+  $('#teamsSeg').addEventListener('click', (e) => {
+    const n = Number(e.target.dataset.teams);
+    if (!n) return;
+    settings.teams = n;
+    $('#teamsSeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', Number(b.dataset.teams) === n));
+    renderTeams();
+    publish({ phase: 'lobby' });
+  });
+  $('#secs').onchange = (e) => { settings.seconds = Number(e.target.value); };
+  $('#voice').onchange = (e) => { settings.voice = e.target.checked; };
+  $('#qfile').onchange = async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    try { setQuestions(validQuestions(JSON.parse(await f.text())), f.name); } catch (err) { alert(err.message); }
+  };
+  $('#startBtn').onclick = startGame;
+  $('#againBtn').onclick = backToLobby;
+
+  net.onValue(`${base}/players`, (v) => {
+    players = v || {};
+    if (!running) renderTeams();
+  });
+
+  show('lobby');
+  publish({ phase: 'lobby' });
+  gsap.from('.logo h1', { y: -120, opacity: 0, duration: 1, ease: 'bounce.out' });
+  gsap.from('.logo .kicker', { opacity: 0, letterSpacing: '2em', duration: 1.2, delay: 0.3 });
+}
+
+function backToLobby() {
+  running = false;
+  scores = [0, 0, 0];
+  net.remove(`${base}/answers`);
+  show('lobby');
+  renderTeams();
+  publish({ phase: 'lobby' });
+}
+
+// ---------- partida ----------
+async function startGame() {
+  if (!questions.length) return;
+  unlockAudio();
+  document.documentElement.requestFullscreen?.().catch(() => {});
+  running = true;
+  scores = [0, 0, 0];
+  await net.remove(`${base}/answers`);
+
+  await intro('RONDA 1', 'PREGUNTAS RELÁMPAGO');
+  for (let i = 0; i < questions.length && running; i++) {
+    await playQuestion(i);
+    if (!running) return;
+    await showBoard(i === questions.length - 1);
+  }
+  if (running) await showFinal();
+}
+
+async function intro(kicker, title) {
+  publish({ phase: 'intro', kicker, title });
+  $('#introKicker').textContent = kicker;
+  $('#introTitle').textContent = title;
+  const el = $('#intro');
+  el.classList.add('on');
+  sfx.whoosh();
+  speak(`${kicker}. ${title}`, settings.voice);
+  const tl = gsap.timeline();
+  tl.fromTo(el, { clipPath: 'circle(0% at 50% 50%)' }, { clipPath: 'circle(150% at 50% 50%)', duration: 0.7, ease: 'power3.in' })
+    .from('#introKicker', { y: 60, opacity: 0, duration: 0.4 })
+    .from('#introTitle', { scale: 4, rotation: -12, opacity: 0, duration: 0.9, ease: 'elastic.out(1, 0.5)' }, '-=0.1');
+  await wait(3200);
+  await gsap.to(el, { clipPath: 'circle(0% at 50% 50%)', duration: 0.5, ease: 'power3.in' });
+  el.classList.remove('on');
+}
+
+function renderMiniScores() {
+  $('#miniScores').innerHTML = TEAMS.slice(0, settings.teams)
+    .map((t, ti) => `<span class="chip" style="--c:${t.color}">${t.emoji} ${scores[ti]}</span>`).join('');
+}
+
+async function playQuestion(i) {
+  const raw = questions[i];
+  const order = shuffle([0, 1, 2, 3]);
+  const options = order.map((k) => raw.options[k]);
+  const correct = order.indexOf(raw.correct);
+  const limitMs = Math.round(settings.seconds * 1000 * FAST);
+  const about = raw.about ? norm(raw.about) : null;
+  const excluded = activePlayers().filter(([, p]) => about && norm(p.name) === about).map(([id]) => id);
+  const common = { i, total: questions.length, text: raw.q, excluded };
+
+  // 1) pregunta + lectura
+  show('stage');
+  renderMiniScores();
+  $('#qCounter').textContent = `Pregunta ${i + 1} / ${questions.length}`;
+  $('#qText').textContent = raw.q;
+  $('#answers').innerHTML = '';
+  $('#answered').innerHTML = '';
+  $('#fastest').innerHTML = '';
+  gsap.set('#fuseBar', { width: '100%' });
+  $('#fuse').classList.remove('on');
+  publish({ phase: 'question', ...common });
+  sfx.whoosh();
+  gsap.fromTo('#qcard', { y: -400, rotation: -6, opacity: 0 }, { y: 0, rotation: 0, opacity: 1, duration: 0.9, ease: 'back.out(1.6)' });
+  speak(raw.q, settings.voice);
+  for (let s = Math.round(READ_MS / 1000); s > 0; s--) {
+    const cd = $('#countdown');
+    cd.textContent = s;
+    gsap.fromTo(cd, { scale: 2.2, opacity: 1 }, { scale: 0.6, opacity: 0, duration: 0.95, ease: 'power2.in' });
+    sfx.tick();
+    await sleep(1000);
+  }
+
+  // 2) respuestas
+  $('#answers').innerHTML = options.map((o, k) => `
+    <div class="ans" style="--c:${OPTIONS[k].color}" data-k="${k}">
+      <span class="shape">${OPTIONS[k].shape}</span><span class="txt">${esc(o)}</span><span class="count"></span>
+    </div>`).join('');
+  publish({ phase: 'answer', ...common, options, limitMs });
+  sfx.go();
+  gsap.from('.ans', { scale: 0, rotation: () => gsap.utils.random(-20, 20), duration: 0.5, stagger: 0.06, ease: 'back.out(2)' });
+  const answers = await collectAnswers(i, limitMs, excluded);
+
+  // 3) revelación
+  $('#fuse').classList.remove('on');
+  sfx.drumroll(1.2);
+  await sleep(1200);
+  const { results, deltas, fastest } = score(answers, correct, limitMs, excluded);
+  deltas.forEach((d, ti) => { scores[ti] += d; });
+  publish({ phase: 'reveal', ...common, options, limitMs, correct, results, deltas, scores: scores.slice(0, settings.teams) });
+  renderMiniScores();
+  revealAnimation(correct, answers, fastest);
+  await wait(5500);
+}
+
+function collectAnswers(i, limitMs, excluded) {
+  return new Promise((resolve) => {
+    let answers = {};
+    let done = false;
+    let unsub = null;
+    const t0 = performance.now();
+    const total = limitMs + 1500; // margen por latencia de red
+    $('#fuse').classList.add('on');
+    const fuseTween = gsap.to('#fuseBar', { width: '0%', duration: limitMs / 1000, ease: 'none' });
+    let lastSec = Math.ceil(limitMs / 1000);
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearInterval(iv);
+      fuseTween.kill();
+      skipFn = null;
+      unsub?.();
+      resolve(answers);
+    };
+    const iv = setInterval(() => {
+      const el = performance.now() - t0;
+      const left = Math.ceil((limitMs - el) / 1000);
+      if (left < lastSec && left >= 0) { lastSec = left; if (left <= 3) sfx.tickHard(); }
+      if (el > total) finish();
+    }, 50);
+    skipFn = finish;
+    unsub = net.onValue(`${base}/answers/${i}`, (v) => {
+      answers = v || {};
+      const ids = activePlayers().map(([id]) => id).filter((id) => !excluded.includes(id));
+      $('#answered').innerHTML = activePlayers().map(([id, p]) =>
+        `<span class="dot ${answers[id] ? 'yes' : ''}" style="--c:${TEAMS[p.team].color}">${esc(p.name)}</span>`).join('');
+      if (ids.length && ids.every((id) => answers[id])) setTimeout(finish, 500);
+    });
+  });
+}
+
+function score(answers, correct, limitMs, excluded) {
+  const results = {};
+  const sum = [0, 0, 0];
+  const count = [0, 0, 0];
+  for (const [id, p] of activePlayers()) {
+    if (excluded.includes(id)) continue;
+    const a = answers[id];
+    const ok = !!a && a.c === correct && a.ms <= limitMs + 300;
+    const pts = ok ? scoreFor(Math.min(a.ms, limitMs), limitMs) : 0;
+    results[id] = { c: a?.c ?? null, ms: a?.ms ?? null, ok, pts };
+    sum[p.team] += pts;
+    count[p.team] += 1;
+  }
+  const deltas = TEAMS.slice(0, settings.teams).map((_, ti) => (count[ti] ? Math.round(sum[ti] / count[ti]) : 0));
+  const fastest = Object.entries(results).filter(([, r]) => r.ok).sort((a, b) => a[1].ms - b[1].ms).slice(0, 5);
+  return { results, deltas, fastest };
+}
+
+function revealAnimation(correct, answers, fastest) {
+  const counts = [0, 0, 0, 0];
+  Object.values(answers).forEach((a) => { if (a.c >= 0 && a.c < 4) counts[a.c]++; });
+  document.querySelectorAll('.ans').forEach((el) => {
+    const k = Number(el.dataset.k);
+    el.querySelector('.count').textContent = counts[k] ? `×${counts[k]}` : '';
+    if (k === correct) {
+      el.classList.add('win');
+      gsap.fromTo(el, { scale: 1 }, { scale: 1.07, duration: 0.35, yoyo: true, repeat: 3, ease: 'power1.inOut' });
+    } else {
+      gsap.to(el, { opacity: 0.22, scale: 0.92, filter: 'grayscale(1)', duration: 0.4 });
+    }
+  });
+  if (fastest.length) {
+    sfx.correct();
+    confetti({ particleCount: 80, spread: 70, origin: { y: 0.7 } });
+  } else sfx.wrong();
+  $('#fastest').innerHTML = fastest.length
+    ? `<h4>⚡ Los más rápidos</h4>` + fastest.map(([id, r], n) => {
+      const p = players[id];
+      return `<div class="fast-row" style="--c:${TEAMS[p?.team ?? 0].color}"><b>${n === 0 ? '🥇' : n + 1}</b><span>${esc(p?.name)}</span><em>${fmtMs(r.ms)}</em><i>+${r.pts}</i></div>`;
+    }).join('')
+    : `<h4 class="nobody">¡Nadie ha acertado! 🙈</h4>`;
+  gsap.from('.fast-row, #fastest h4', { x: 300, opacity: 0, stagger: 0.12, duration: 0.5, ease: 'back.out(1.5)', delay: 0.3 });
+}
+
+async function showBoard(isLast) {
+  publish({ phase: 'scores', scores: scores.slice(0, settings.teams), last: isLast });
+  show('board');
+  const teams = TEAMS.slice(0, settings.teams);
+  const max = Math.max(1, ...scores.slice(0, settings.teams));
+  const top = Math.max(...scores.slice(0, settings.teams));
+  $('#podium').innerHTML = teams.map((t, ti) => `
+    <div class="col" style="--c:${t.color}">
+      <div class="crown">${scores[ti] === top && top > 0 ? '👑' : ''}</div>
+      <div class="num" data-v="${scores[ti]}">0</div>
+      <div class="bar"><span class="emoji">${t.emoji}</span></div>
+      <div class="name">${esc(t.name)}</div>
+    </div>`).join('');
+  document.querySelectorAll('#podium .col').forEach((col, ti) => {
+    const bar = col.querySelector('.bar');
+    const num = col.querySelector('.num');
+    const obj = { v: 0 };
+    gsap.fromTo(bar, { height: '4%' }, { height: `${8 + 82 * (scores[ti] / max)}%`, duration: 1.4, ease: 'elastic.out(1, 0.6)', delay: ti * 0.15 });
+    gsap.to(obj, { v: scores[ti], duration: 1.2, delay: ti * 0.15, onUpdate: () => { num.textContent = Math.round(obj.v); } });
+  });
+  gsap.from('.crown', { y: -100, opacity: 0, duration: 0.8, delay: 1.2, ease: 'bounce.out' });
+  sfx.drumroll(1.2);
+  await wait(isLast ? 3500 : 4500);
+}
+
+async function showFinal() {
+  const s = scores.slice(0, settings.teams);
+  const top = Math.max(...s);
+  const winners = s.map((v, i) => (v === top ? i : -1)).filter((i) => i >= 0);
+  publish({ phase: 'final', scores: s, winners });
+  show('final');
+  $('#winner').innerHTML = winners.length > 1
+    ? '¡EMPATE!'
+    : `<span style="color:${TEAMS[winners[0]].color}">${TEAMS[winners[0]].emoji} ${esc(TEAMS[winners[0]].name)}</span>`;
+  $('#finalScores').innerHTML = s.map((v, i) => ({ v, i })).sort((a, b) => b.v - a.v)
+    .map(({ v, i }) => `<div class="fs" style="--c:${TEAMS[i].color}"><span>${TEAMS[i].emoji} ${esc(TEAMS[i].name)}</span><b>${v}</b></div>`).join('');
+  speak(winners.length > 1 ? '¡Empate!' : `¡Ganan ${TEAMS[winners[0]].name}!`, settings.voice);
+  sfx.fanfare();
+  gsap.from('#winner', { scale: 0, rotation: 720, duration: 1.2, ease: 'back.out(1.4)' });
+  gsap.from('.fs', { y: 80, opacity: 0, stagger: 0.15, delay: 0.8 });
+  const end = Date.now() + 4000;
+  (function frame() {
+    confetti({ particleCount: 6, angle: 60, spread: 60, origin: { x: 0 } });
+    confetti({ particleCount: 6, angle: 120, spread: 60, origin: { x: 1 } });
+    if (Date.now() < end) requestAnimationFrame(frame);
+  })();
+  running = false;
+}
+
+initLobby();

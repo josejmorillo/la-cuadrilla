@@ -1,0 +1,10 @@
+[
+  { "q": "¿Cuántas uvas se comen en Nochevieja?", "options": ["12", "10", "13", "Las que te dé tiempo"], "correct": 0 },
+  { "q": "¿Qué se esconde dentro del roscón de Reyes?", "options": ["Una figurita y un haba", "Una moneda de oro", "Un anillo", "La dignidad del que paga"], "correct": 0 },
+  { "q": "¿Cómo se llama el reno de la nariz roja?", "options": ["Rudolph", "Dasher", "Comet", "Paco"], "correct": 0 },
+  { "q": "¿En qué plaza de Madrid se dan las campanadas?", "options": ["Puerta del Sol", "Plaza Mayor", "Cibeles", "Callao"], "correct": 0 },
+  { "q": "¿Qué fruto seco lleva el turrón de Jijona?", "options": ["Almendra", "Avellana", "Cacahuete", "Nuez"], "correct": 0 },
+  { "q": "Cuando el cuñado dice «esto lo arreglo yo en cinco minutos»…", "options": ["Nunca lo arregla", "Tarda cinco minutos", "Tarda una hora", "Llama a un técnico"], "correct": 0 },
+  { "q": "¿Qué día se celebra el sorteo de la Lotería de Navidad?", "options": ["22 de diciembre", "24 de diciembre", "6 de enero", "31 de diciembre"], "correct": 0 },
+  { "q": "¿Cuál es la frase oficial para escaquearse de fregar?", "options": ["«Ya friego yo luego»", "«Me encanta fregar»", "«¿Dónde está el Fairy?»", "«Lo dejo en remojo»"], "correct": 0 }
+]

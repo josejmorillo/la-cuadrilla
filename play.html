@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#071a14">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>La Cuadrilla — Mando</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="pad">
+  <header class="pad-top" id="padTop"><span id="meName">LA CUADRILLA</span><span id="meTeam"></span></header>
+
+  <section id="vRoom" class="pv">
+    <h1 class="pad-logo">LA<br>CUADRILLA</h1>
+    <input id="roomIn" maxlength="4" placeholder="SALA" autocomplete="off" autocapitalize="characters">
+    <button class="big-btn" id="roomBtn">Entrar</button>
+  </section>
+
+  <section id="vJoin" class="pv">
+    <h1 class="pad-logo">LA<br>CUADRILLA</h1>
+    <input id="nameIn" maxlength="14" placeholder="Tu nombre" autocomplete="off">
+    <p class="pick">Elige equipo</p>
+    <div id="teamBtns" class="team-btns"></div>
+  </section>
+
+  <section id="vMsg" class="pv">
+    <div class="msg-emoji" id="msgEmoji">📺</div>
+    <h2 class="msg" id="msgText">Mira la pantalla</h2>
+    <p class="msg-sub" id="msgSub"></p>
+  </section>
+
+  <section id="vAnswer" class="pv">
+    <div class="pad-grid" id="padGrid"></div>
+  </section>
+
+  <script src="vendor/gsap.min.js"></script>
+  <script type="module" src="js/play.js"></script>
+</body>
+</html>
