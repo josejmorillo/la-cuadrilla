@@ -52,15 +52,24 @@ test('partida completa: el equipo que acierta más rápido gana', async ({ conte
     await screen.waitForSelector('.ans.win');
     await screen.waitForTimeout(500);
     await screen.screenshot({ path: `${SHOTS}/3-revelacion.png` });
-    await phones[0].page.screenshot({ path: `${SHOTS}/m3-acierto.png` });
+    await expect(phones[0].page.locator('#rvList li')).toHaveCount(3);
+    await expect(phones[1].page.locator('#rvList li.me')).toContainText('❌');
+    await phones[1].page.waitForSelector('.rv-jokes p');
+    await phones[1].page.screenshot({ path: `${SHOTS}/m3-ranking.png` });
+    await screen.waitForSelector('#joke p');
+    await screen.screenshot({ path: `${SHOTS}/3b-chiste.png` });
     await screen.waitForSelector('#board.active');
-    await screen.waitForTimeout(500);
+    await screen.waitForSelector('#boardJoke p');
     await screen.screenshot({ path: `${SHOTS}/4-marcador.png` });
+    await phones[0].page.screenshot({ path: `${SHOTS}/m4-marcador.png` });
   };
   await Promise.all([...phones.map(playerLoop), shotsLoop()]);
 
   await screen.waitForSelector('#final.active', { timeout: 30_000 });
   await expect(screen.locator('#winner')).toContainText('Polvorones');
+  // Carla acierta las 8 → mínimo 8 × 500 puntos; si se pierden respuestas, el test lo detecta
+  const polv = Number(await screen.locator('.fs', { hasText: 'Polvorones' }).locator('b').textContent());
+  expect(polv).toBeGreaterThanOrEqual(questions.length * 500);
   await screen.waitForTimeout(800);
   await screen.screenshot({ path: `${SHOTS}/5-final.png` });
   await expect(phones[2].page.locator('#msgText')).toHaveText('¡CAMPEONES!');

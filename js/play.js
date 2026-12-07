@@ -1,6 +1,7 @@
 // Mando en el móvil. Mide el tiempo de respuesta localmente (performance.now) para que la latencia de red no influya.
 import { createNet } from './net.js';
 import { TEAMS, OPTIONS, fmtMs, esc } from './common.js';
+import { personalLine } from './jokes.js';
 
 const gsap = window.gsap;
 const $ = (s) => document.querySelector(s);
@@ -83,20 +84,60 @@ function renderAnswer() {
   grid.innerHTML = (state.options || []).map((o, k) =>
     `<button class="pad-btn" data-k="${k}" style="--c:${OPTIONS[k].color}"><span class="shape">${OPTIONS[k].shape}</span><span class="txt">${esc(o)}</span></button>`).join('');
   view('vAnswer');
-  shownAt = Infinity;
-  requestAnimationFrame(() => requestAnimationFrame(() => { shownAt = performance.now(); }));
+  // Reloj desde que se pintan los botones; si el navegador no llega a pintar (pestaña en segundo plano), vale el render.
+  const renderedAt = performance.now();
+  shownAt = renderedAt;
+  requestAnimationFrame(() => requestAnimationFrame(() => { if (shownAt === renderedAt) shownAt = performance.now(); }));
   grid.querySelectorAll('.pad-btn').forEach((b) => {
     b.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      if (answered[state.i] || state.phase !== 'answer' || shownAt === Infinity) return;
+      if (answered[state.i] || state.phase !== 'answer') return;
       const ms = Math.max(0, Math.round(performance.now() - shownAt));
       const c = Number(b.dataset.k);
       answered[state.i] = { c, ms };
       net.set(`${base}/answers/${state.i}/${pid}`, { c, ms });
       buzz(30);
       render();
-    }, { once: true });
+    });
   });
+}
+
+const jokeHtml = (j) => (j ? `<span class="pjoke">🎙️ ${esc(j)}</span>` : '');
+
+function teamTable(scores) {
+  return `<span class="ttable">${scores.map((s, i) => ({ s, i })).sort((a, b) => b.s - a.s)
+    .map(({ s, i }) => `<span class="trow ${i === me.team ? 'me' : ''}" style="--c:${TEAMS[i].color}"><span>${TEAMS[i].emoji} ${esc(TEAMS[i].name)}</span><b>${s}</b></span>`).join('')}</span>`;
+}
+
+function renderReveal(isAboutMe) {
+  view('vReveal');
+  const key = `reveal-${state.i}`;
+  if ($('#vReveal').dataset.key === key) return;
+  $('#vReveal').dataset.key = key;
+  const results = state.results || {};
+  const ranking = Object.values(state.ranking || {}).filter((id) => results[id]);
+  const r = results[pid];
+  const okCount = ranking.filter((id) => results[id].ok).length;
+  const rank = ranking.indexOf(pid) + 1;
+  const d = state.deltas?.[me.team] ?? 0;
+  let emoji = '🐢'; let title = '¡Demasiado lento!';
+  if (isAboutMe) { emoji = '😏'; title = '¿Te conocen?'; }
+  else if (r?.ok) { emoji = '✅'; title = `+${r.pts}`; }
+  else if (r && r.c !== null) { emoji = '❌'; title = '¡Nooo!'; }
+  buzz(r?.ok ? [40, 40, 40] : 300);
+  $('#rvEmoji').textContent = emoji;
+  $('#rvTitle').textContent = title;
+  $('#rvSub').innerHTML = `${r?.ms != null ? `<b>${fmtMs(r.ms)}</b> · ` : ''}Tu equipo +${d}`;
+  $('#rvLine').textContent = isAboutMe ? 'Esta iba de ti: no puntúas.' : personalLine(r, rank, okCount);
+  $('#rvJokes').innerHTML = Object.values(state.jokes || {}).map((j) => `<p>🎙️ ${esc(j)}</p>`).join('');
+  $('#rvList').innerHTML = ranking.map((id, n) => {
+    const x = results[id];
+    const icon = x.ok ? (n === 0 ? '🥇' : n + 1) : x.c !== null ? '❌' : '💤';
+    return `<li class="${id === pid ? 'me' : ''}" style="--c:${TEAMS[x.t]?.color || '#999'}"><b>${icon}</b><span>${esc(x.n)}</span><em>${x.ms != null ? fmtMs(x.ms) : '—'}</em><i>${x.ok ? `+${x.pts}` : ''}</i></li>`;
+  }).join('') || '<li class="empty">Nadie ha jugado esta pregunta</li>';
+  gsap.fromTo('.rv-emoji', { scale: 0, rotation: -30 }, { scale: 1, rotation: 0, duration: 0.6, ease: 'back.out(2.5)' });
+  gsap.fromTo('.rv-jokes p', { opacity: 0, y: 20 }, { opacity: 1, y: 0, stagger: 0.3, delay: 1.2 });
+  gsap.fromTo('.rv-list li', { x: 120, opacity: 0 }, { x: 0, opacity: 1, stagger: 0.07, duration: 0.4, delay: 0.3 });
 }
 
 function rankText(scores) {
@@ -128,23 +169,20 @@ function render() {
         : msg('👀', '¡Atento!', `Pregunta ${state.i + 1} de ${state.total}`);
     case 'answer':
       return isAboutMe ? msg('😏', 'Esta va de ti', 'Mira cómo sufren') : renderAnswer();
-    case 'reveal': {
-      const r = state.results?.[pid];
-      const d = state.deltas?.[me.team] ?? 0;
-      const sub = `Tu equipo <b>+${d}</b>`;
-      if (isAboutMe) return msg('😏', '¿Te conocen?', sub);
-      if (r?.ok) { buzz([40, 40, 40]); return msg('✅', `+${r.pts}`, `<b class="ms">${fmtMs(r.ms)}</b><br>${sub}`); }
-      if (r && r.c !== null) { buzz(300); return msg('❌', '¡Nooo!', sub); }
-      return msg('🐢', '¡Demasiado lento!', sub);
-    }
+    case 'reveal':
+      return renderReveal(isAboutMe);
     case 'scores': {
-      const { pos, tie, mine } = rankText(state.scores || []);
+      const sc = Object.values(state.scores || {});
+      const { pos, tie, mine } = rankText(sc);
       const medal = ['🥇', '🥈', '🥉'][pos - 1];
-      return msg(medal, tie ? `Empatados ${pos}º` : `Vais ${pos}º`, `${mine} puntos`);
+      return msg(medal, tie ? `Empatados ${pos}º` : `Vais ${pos}º`, `${teamTable(sc)}${jokeHtml(state.joke)}`);
     }
     case 'final': {
       const win = Object.values(state.winners || {}).includes(me.team);
-      return win ? msg('🏆', '¡CAMPEONES!', '¡A presumir toda la cena!') : msg('🥲', 'Otra vez será', 'El año que viene, revancha');
+      const sc = Object.values(state.scores || {});
+      return win
+        ? msg('🏆', '¡CAMPEONES!', `${teamTable(sc)}¡A presumir toda la cena!`)
+        : msg('🥲', 'Otra vez será', `${teamTable(sc)}${jokeHtml(state.joke) || 'El año que viene, revancha'}`);
     }
     default:
       return msg('📺', 'Mira la pantalla');

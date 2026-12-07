@@ -3,6 +3,7 @@ import { createNet, NET_MODE } from './net.js';
 import { qrcode } from '../vendor/qrcode.mjs';
 import { sfx, unlockAudio, speak } from './sfx.js';
 import { TEAMS, OPTIONS, scoreFor, shuffle, roomCode, fmtMs, esc, norm } from './common.js';
+import { revealJokes, scoresJoke, loserJoke } from './jokes.js';
 
 const gsap = window.gsap;
 const $ = (s) => document.querySelector(s);
@@ -195,7 +196,7 @@ async function playQuestion(i) {
   const order = shuffle([0, 1, 2, 3]);
   const options = order.map((k) => raw.options[k]);
   const correct = order.indexOf(raw.correct);
-  const limitMs = Math.round(settings.seconds * 1000 * FAST);
+  const limitMs = Math.round(settings.seconds * 1000 * (FAST < 1 ? 0.4 : 1)); // en tests, margen para el simulador
   const about = raw.about ? norm(raw.about) : null;
   const excluded = activePlayers().filter(([, p]) => about && norm(p.name) === about).map(([id]) => id);
   const common = { i, total: questions.length, text: raw.q, excluded };
@@ -208,6 +209,8 @@ async function playQuestion(i) {
   $('#answers').innerHTML = '';
   $('#answered').innerHTML = '';
   $('#fastest').innerHTML = '';
+  $('#joke').innerHTML = '';
+  $('#answered').style.display = '';
   gsap.set('#fuseBar', { width: '100%' });
   $('#fuse').classList.remove('on');
   publish({ phase: 'question', ...common });
@@ -236,12 +239,15 @@ async function playQuestion(i) {
   $('#fuse').classList.remove('on');
   sfx.drumroll(1.2);
   await sleep(1200);
-  const { results, deltas, fastest } = score(answers, correct, limitMs, excluded);
+  const { results, deltas, fastest, ranking } = score(answers, correct, limitMs, excluded);
   deltas.forEach((d, ti) => { scores[ti] += d; });
-  publish({ phase: 'reveal', ...common, options, limitMs, correct, results, deltas, scores: scores.slice(0, settings.teams) });
+  const jokes = revealJokes(ranking.map((id) => results[id]));
+  publish({ phase: 'reveal', ...common, options, limitMs, correct, results, ranking, jokes, deltas, scores: scores.slice(0, settings.teams) });
   renderMiniScores();
   revealAnimation(correct, answers, fastest);
-  await wait(5500);
+  await sleep(1300);
+  showJoke('#joke', jokes);
+  await wait(jokes.length > 1 ? 8000 : 6000);
 }
 
 function collectAnswers(i, limitMs, excluded) {
@@ -289,13 +295,25 @@ function score(answers, correct, limitMs, excluded) {
     const a = answers[id];
     const ok = !!a && a.c === correct && a.ms <= limitMs + 300;
     const pts = ok ? scoreFor(Math.min(a.ms, limitMs), limitMs) : 0;
-    results[id] = { c: a?.c ?? null, ms: a?.ms ?? null, ok, pts };
+    results[id] = { n: p.name, t: p.team, c: a?.c ?? null, ms: a?.ms ?? null, ok, pts };
     sum[p.team] += pts;
     count[p.team] += 1;
   }
   const deltas = TEAMS.slice(0, settings.teams).map((_, ti) => (count[ti] ? Math.round(sum[ti] / count[ti]) : 0));
   const fastest = Object.entries(results).filter(([, r]) => r.ok).sort((a, b) => a[1].ms - b[1].ms).slice(0, 5);
-  return { results, deltas, fastest };
+  // ranking completo: aciertos por velocidad, luego fallos por velocidad, luego sin respuesta
+  const tier = (r) => (r.ok ? 0 : r.c !== null ? 1 : 2);
+  const ranking = Object.keys(results).sort((a, b) => tier(results[a]) - tier(results[b]) || (results[a].ms ?? 0) - (results[b].ms ?? 0));
+  return { results, deltas, fastest, ranking };
+}
+
+function showJoke(sel, jokes) {
+  if (!jokes?.length) return;
+  $('#answered').style.display = 'none';
+  const el = $(sel);
+  el.innerHTML = `<span class="mic">🎙️</span><div>${jokes.map((j) => `<p>${esc(j)}</p>`).join('')}</div>`;
+  gsap.fromTo(el, { scale: 0.3, opacity: 0, rotation: -4 }, { scale: 1, opacity: 1, rotation: 0, duration: 0.6, ease: 'back.out(2)' });
+  speak(jokes.join(' '), settings.voice);
 }
 
 function revealAnimation(correct, answers, fastest) {
@@ -325,9 +343,11 @@ function revealAnimation(correct, answers, fastest) {
 }
 
 async function showBoard(isLast) {
-  publish({ phase: 'scores', scores: scores.slice(0, settings.teams), last: isLast });
-  show('board');
   const teams = TEAMS.slice(0, settings.teams);
+  const joke = scoresJoke(teams.map((t, ti) => ({ name: t.name, score: scores[ti] })));
+  publish({ phase: 'scores', scores: scores.slice(0, settings.teams), last: isLast, joke });
+  show('board');
+  $('#boardJoke').innerHTML = '';
   const max = Math.max(1, ...scores.slice(0, settings.teams));
   const top = Math.max(...scores.slice(0, settings.teams));
   $('#podium').innerHTML = teams.map((t, ti) => `
@@ -346,21 +366,27 @@ async function showBoard(isLast) {
   });
   gsap.from('.crown', { y: -100, opacity: 0, duration: 0.8, delay: 1.2, ease: 'bounce.out' });
   sfx.drumroll(1.2);
-  await wait(isLast ? 3500 : 4500);
+  await sleep(1500);
+  showJoke('#boardJoke', [joke]);
+  await wait(isLast ? 5000 : 6000);
 }
 
 async function showFinal() {
   const s = scores.slice(0, settings.teams);
   const top = Math.max(...s);
   const winners = s.map((v, i) => (v === top ? i : -1)).filter((i) => i >= 0);
-  publish({ phase: 'final', scores: s, winners });
+  const lastIdx = s.indexOf(Math.min(...s));
+  const finalJoke = winners.includes(lastIdx) ? '' : loserJoke(TEAMS[lastIdx].name);
+  publish({ phase: 'final', scores: s, winners, joke: finalJoke });
+  $('#finalJoke').textContent = finalJoke;
   show('final');
   $('#winner').innerHTML = winners.length > 1
     ? '¡EMPATE!'
     : `<span style="color:${TEAMS[winners[0]].color}">${TEAMS[winners[0]].emoji} ${esc(TEAMS[winners[0]].name)}</span>`;
   $('#finalScores').innerHTML = s.map((v, i) => ({ v, i })).sort((a, b) => b.v - a.v)
     .map(({ v, i }) => `<div class="fs" style="--c:${TEAMS[i].color}"><span>${TEAMS[i].emoji} ${esc(TEAMS[i].name)}</span><b>${v}</b></div>`).join('');
-  speak(winners.length > 1 ? '¡Empate!' : `¡Ganan ${TEAMS[winners[0]].name}!`, settings.voice);
+  speak(`${winners.length > 1 ? '¡Empate!' : `¡Ganan ${TEAMS[winners[0]].name}!`} ${finalJoke}`, settings.voice);
+  gsap.from('#finalJoke', { opacity: 0, y: 30, delay: 2 });
   sfx.fanfare();
   gsap.from('#winner', { scale: 0, rotation: 720, duration: 1.2, ease: 'back.out(1.4)' });
   gsap.from('.fs', { y: 80, opacity: 0, stagger: 0.15, delay: 0.8 });

@@ -40,12 +40,15 @@ function localNet() {
   const listeners = new Set();
   const notify = () => { const t = read(); for (const l of [...listeners]) l(t); };
   window.addEventListener('storage', (e) => { if (e.key === KEY) notify(); });
+  // Leer-modificar-escribir bajo un lock entre pestañas: sin él, dos escrituras simultáneas se pisan.
   const write = (fn) => {
-    const t = read();
-    fn(t);
-    localStorage.setItem(KEY, JSON.stringify(t));
-    queueMicrotask(notify);
-    return Promise.resolve();
+    const op = () => {
+      const t = read();
+      fn(t);
+      localStorage.setItem(KEY, JSON.stringify(t));
+      queueMicrotask(notify);
+    };
+    return navigator.locks ? navigator.locks.request(KEY, op) : Promise.resolve(op());
   };
   return {
     mode: 'local',

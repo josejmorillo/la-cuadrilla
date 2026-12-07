@@ -1,0 +1,105 @@
+// Comentarios irónicos del presentador. {n} = nombre, {ms} = tiempo, {team} = equipo.
+import { fmtMs } from './common.js';
+
+const T = {
+  fastest: [
+    '{n} ha contestado en {ms}. Ni había terminado de leer. Sospechoso.',
+    '¡{n} en {ms}! Más rápido que el cuñado cuando llega la cuenta… huyendo.',
+    '{n} en {ms}. Que alguien le revise el móvil, por si acaso.',
+    '{n}, {ms}. Ese dedo no es humano.',
+    '{n} lo sabía antes de que existiera la pregunta.',
+  ],
+  slowestOk: [
+    '{n} ha acertado… justo a tiempo para las uvas del año que viene.',
+    '{n} lo ha pensado tanto que le ha crecido barba. Pero ha acertado.',
+    '{n}: lento pero seguro. Como el wifi del pueblo.',
+    '{n} ha acertado en {ms}. Lo importante es llegar.',
+  ],
+  fastWrong: [
+    '{n} se ha equivocado más rápido que nadie. Eso también es un talento.',
+    '{n} ha fallado con una seguridad que da envidia.',
+    '{n}: confianza total, conocimiento cero.',
+    '{n} ha fallado en {ms}. Ni se lo ha pensado. Y se nota.',
+    'Aplausos para {n}, que ha fallado sin dudar ni un segundo.',
+  ],
+  noAnswer: [
+    '{n} seguía buscando el móvil entre los polvorones.',
+    '{n} se ha quedado en Babia. Babia manda saludos.',
+    '¿{n}? Se le ha dormido el dedo. O todo lo demás.',
+    '{n} no ha contestado. Estrategia: si no juegas, no fallas.',
+    '{n} estaba a otra cosa. Al jamón, probablemente.',
+  ],
+  allWrong: [
+    'Nadie lo sabía. Brindemos por la ignorancia colectiva.',
+    'Ni uno. Vuestros profesores están llorando ahora mismo.',
+    'Cero aciertos. Esto es un concurso, no una tertulia.',
+  ],
+  allRight: [
+    'Todos bien. Pregunta demasiado fácil: el guionista queda despedido.',
+    'Pleno. Así no hay quien haga chistes.',
+  ],
+  teamFirst: [
+    '{team} van en cabeza. Que alguien revise sus móviles.',
+    '{team} lideran. Disfrutadlo, que dura poco.',
+    '{team} arriba del todo. Humildad, por favor.',
+  ],
+  teamLast: [
+    '{team}, tranquilos: lo importante es participar. Eso dicen siempre los que pierden.',
+    '{team} van últimos. Pero con mucho estilo.',
+    '{team}: el marcador no miente, pero duele.',
+    '{team} siguen en la cola. Como en la lotería.',
+  ],
+  finalLoser: [
+    '{team}: el año que viene os traemos ruedines.',
+    '{team}, no habéis perdido: habéis ganado experiencia.',
+    '{team} se llevan el premio de consolación: fregar los platos.',
+  ],
+};
+
+const used = new Set();
+function pick(key, vars = {}) {
+  const list = T[key];
+  let options = list.filter((_, i) => !used.has(`${key}${i}`));
+  if (!options.length) { list.forEach((_, i) => used.delete(`${key}${i}`)); options = list; }
+  const s = options[Math.floor(Math.random() * options.length)];
+  used.add(`${key}${list.indexOf(s)}`);
+  return s.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '');
+}
+
+// rows: ranking ya ordenado [{ n, ok, c, ms }]. Devuelve hasta 2 frases: elogio y pulla.
+export function revealJokes(rows) {
+  if (!rows.length) return [];
+  const ok = rows.filter((r) => r.ok);
+  const wrong = rows.filter((r) => !r.ok && r.c !== null);
+  const none = rows.filter((r) => r.c === null);
+  if (!ok.length) return [pick('allWrong')];
+  const out = [pick('fastest', { n: ok[0].n, ms: fmtMs(ok[0].ms) })];
+  if (ok.length === rows.length && rows.length > 1 && Math.random() < 0.5) return [...out, pick('allRight')];
+  const roasts = [];
+  if (wrong.length) roasts.push(() => pick('fastWrong', { n: wrong[0].n, ms: fmtMs(wrong[0].ms) }));
+  if (none.length) roasts.push(() => pick('noAnswer', { n: none[Math.floor(Math.random() * none.length)].n }));
+  if (ok.length >= 2) roasts.push(() => pick('slowestOk', { n: ok[ok.length - 1].n, ms: fmtMs(ok[ok.length - 1].ms) }));
+  if (roasts.length) out.push(roasts[Math.floor(Math.random() * roasts.length)]());
+  return out;
+}
+
+// teams: [{ name, score }]
+export function scoresJoke(teams) {
+  const sorted = [...teams].sort((a, b) => b.score - a.score);
+  const first = sorted[0];
+  const last = sorted[sorted.length - 1];
+  if (first.score === last.score) return 'Empate técnico. O empate de incompetencia, según se mire.';
+  return Math.random() < 0.5 ? pick('teamFirst', { team: first.name }) : pick('teamLast', { team: last.name });
+}
+
+export const loserJoke = (teamName) => pick('finalLoser', { team: teamName });
+
+// Frase personal para el móvil de cada jugador.
+export function personalLine(row, rank, okCount) {
+  if (!row) return '';
+  if (row.ok && rank === 1) return okCount > 1 ? 'El más rápido. Eres una máquina… o haces trampas.' : 'El único que acierta. Los demás, a estudiar.';
+  if (row.ok && rank === okCount && okCount > 1) return 'Acertaste… el último. Pero acertaste.';
+  if (row.ok) return 'Bien, pero hubo gente más rápida.';
+  if (row.c !== null) return 'Fallaste. Tu equipo te está mirando mal.';
+  return '¿Estabas comiendo? Se nota.';
+}
