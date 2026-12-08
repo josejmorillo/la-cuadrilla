@@ -78,6 +78,28 @@ test('respaldo: clave rechazada → voz del navegador sin etiquetas y aviso en e
   await expect(page.locator('#voiceBtn')).not.toHaveClass(/on/);
 });
 
+test('voiceIdle: se resuelve al terminar de hablar y al cortar la voz', async ({ page }) => {
+  await setup(page, null);
+  await page.goto('/index.html');
+  const r = await page.evaluate(async () => {
+    const v = await import('/js/voice.js');
+    let ended = false;
+    const slow = () => new Promise((res) => setTimeout(res, 300));
+    v.speakParts(['Uno.', 'Dos.'], slow);
+    const t0 = performance.now();
+    await v.voiceIdle().then(() => { ended = true; });
+    const full = performance.now() - t0;
+    v.speakParts('Larga.', () => new Promise(() => {})); // no acabaría nunca…
+    const cut = v.voiceIdle();
+    v.speakParts('Otra.', async () => {}); // …pero la siguiente frase la corta
+    const wasCut = await Promise.race([cut.then(() => true), new Promise((res) => setTimeout(() => res(false), 1000))]);
+    return { ended, full, wasCut };
+  });
+  expect(r.ended).toBe(true);
+  expect(r.wasCut).toBe(true);
+  expect(r.full).toBeGreaterThan(550);
+});
+
 test('sin configurar: todo sigue con la voz del navegador y no se llama a la API', async ({ page }) => {
   let calls = 0;
   await page.route('https://api.elevenlabs.io/**', (route) => { calls++; return route.abort(); });

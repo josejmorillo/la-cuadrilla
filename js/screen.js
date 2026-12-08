@@ -6,7 +6,7 @@ import { TEAMS, OPTIONS, scoreFor, shuffle, roomCode, fmtMs, esc, norm } from '.
 import { revealJokes, scoresJoke, loserJoke, voiceTemplates as quizVoice } from './jokes.js';
 import { voiceTemplates as musicVoice } from './jokes-music.js';
 import { voiceTemplates as sleighVoice } from './jokes-sleigh.js';
-import { voiceCfg, saveVoiceCfg, premiumReady, voiceProblem, listVoices, voicePending, prewarm, clearVoiceCache } from './voice.js';
+import { voiceCfg, saveVoiceCfg, premiumReady, voiceProblem, listVoices, voicePending, prewarm, clearVoiceCache, voiceIdle, stopVoice } from './voice.js';
 import { roundDraw } from './round-draw.js';
 import { roundMusic } from './round-music.js';
 import { roundSleigh } from './round-sleigh.js';
@@ -38,10 +38,19 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'Space' && running) { e.preventDefault(); skipFn?.(); }
   if (e.code === 'KeyN' && running) { skipRound = true; skipFn?.(); } // saltar a la siguiente ronda
 });
+// Pausa saltable (Espacio). Dura al menos ms y, además, espera a que el presentador termine la frase
+// (máx. VOICE_EXTRA_MS más) para no cortarle. Al saltar con Espacio también se corta la voz.
+const VOICE_EXTRA_MS = 15000;
 const wait = (ms) => new Promise((res) => {
-  const done = () => { clearTimeout(t); skipFn = null; res(); };
-  const t = setTimeout(done, ms * FAST);
-  skipFn = done;
+  let t2;
+  let over = false;
+  const done = () => { if (over) return; over = true; clearTimeout(t); clearTimeout(t2); skipFn = null; res(); };
+  const t = setTimeout(() => {
+    if (FAST < 1) return done(); // tests: sin esperar a la voz
+    t2 = setTimeout(done, VOICE_EXTRA_MS);
+    voiceIdle().then(done);
+  }, ms * FAST);
+  skipFn = () => { stopVoice(); done(); };
 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms * FAST));
 

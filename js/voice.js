@@ -91,6 +91,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function stopVoice() {
   token++;
+  onStop();
   if (audio) { audio.pause(); audio = null; }
   window.speechSynthesis?.cancel();
 }
@@ -109,10 +110,20 @@ function play(blob, my) {
   });
 }
 
+// Promesa que se resuelve cuando el presentador termina (o se le corta). Las pausas del juego la esperan.
+let idle = Promise.resolve();
+export const voiceIdle = () => idle;
+
 // parts: texto o lista de frases (se dicen seguidas). fallback(texto) → Promise que acaba al terminar de hablar.
-export async function speakParts(parts, fallback) {
+let onStop = () => {};
+export function speakParts(parts, fallback) {
   stopVoice();
-  const my = token;
+  const stopped = new Promise((res) => { onStop = res; });
+  idle = Promise.race([run(parts, fallback, token), stopped]);
+  return idle;
+}
+
+async function run(parts, fallback, my) {
   const list = (Array.isArray(parts) ? parts : [parts]).map((p) => String(p ?? '').trim()).filter(Boolean);
   if (!premiumReady()) {
     for (const p of list) { if (my !== token) return; await fallback(stripTags(p)); }
