@@ -88,6 +88,25 @@ Object.assign(T, {
   sumAll: ['{team}: pleno. El Prado ya ha llamado.', '{team}: todos acertados. Sospechosamente bien.'],
   sumNone: ['{team}: cero de {m}. Ni con diccionario.', '{team}: ninguno. Lo vuestro no es el arte, es otra cosa. No sabemos cuál.'],
   sumSome: ['{team}: {k} de {m}. Ni bien ni mal, sino todo lo contrario.', '{team}: {k} de {m}. Hay margen de mejora. Mucho margen.'],
+  culpritPass: [
+    '{n} se rindió con {p}. No es un dibujante, es un desertor.',
+    'Culpable: {n}. Tiró la toalla antes que el pincel.',
+    '{n} se rindió. Su equipo lo recordará en cada cena hasta 2040.',
+  ],
+  culpritTimeout: [
+    'Culpable: {n}. Tuvo todo el tiempo del mundo y nadie supo qué era aquello.',
+    '{n} dibujó durante todo el tiempo… y aún así nada. Arte abstracto.',
+    'Lo de {n} no era {p}: era un test de Rorschach.',
+  ],
+  culpritSlow: [
+    'Todos acertaron, pero {n} tardó {s}. Culpable de hacernos envejecer.',
+    'Culpable: {n}, el más lento. Dibuja como conduce: sin prisa.',
+    '{n} acertó… en {s}. Mientras tanto, se enfrió el cordero.',
+  ],
+  culpritSolo: [
+    '{n} jugaba solo, así que la culpa es suya. Toda. Entera.',
+    'Equipo de uno: {n} es a la vez estrella y culpable.',
+  ],
 });
 
 const used = new Set();
@@ -152,4 +171,13 @@ export function drawSummaryJoke(teamName, k, m) {
   if (k === m) return pick('sumAll', vars);
   if (k === 0) return pick('sumNone', vars);
   return pick('sumSome', vars);
+}
+
+// Comentario del "culpable" del resumen de equipo (el peor dibujo).
+export function culpritJoke(item, teamSize, limitMs) {
+  const vars = { n: item.drawerName, p: item.person, s: fmtMs(item.ms) };
+  if (teamSize === 1 && item.ok) return pick('culpritSolo', vars);
+  if (item.r === 'pass') return pick('culpritPass', vars);
+  if (!item.ok) return pick('culpritTimeout', vars);
+  return pick('culpritSlow', vars);
 }

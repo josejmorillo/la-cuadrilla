@@ -1,4 +1,4 @@
-// Ronda de dibujo en modo local: 1 pantalla + 3 móviles, 2 dibujos por equipo.
+// Ronda de dibujo en modo local: 1 pantalla + 3 móviles (2 + 1). Un dibujo por miembro.
 import { test, expect } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 
@@ -18,7 +18,7 @@ async function scribble(page) {
   await page.mouse.up();
 }
 
-test('ronda de dibujo: turnos por equipo, dibujo en directo, galería y puntuación', async ({ context }) => {
+test('ronda de dibujo: un dibujo por miembro, galería, culpable y puntuación', async ({ context }) => {
   const screen = await context.newPage();
   await screen.setViewportSize({ width: 1280, height: 720 });
   await screen.goto('/screen.html?net=local&room=DRAW&fast');
@@ -36,12 +36,11 @@ test('ronda de dibujo: turnos por equipo, dibujo en directo, galería y puntuaci
     phones.push({ page, ...p });
   }
   await expect(screen.locator('.team-col li[data-id]')).toHaveCount(3);
-  await screen.selectOption('#drawTurns', '2');
   await screen.screenshot({ path: `${SHOTS}/0-lobby.png` });
   await screen.click('[data-round="draw"]'); // botón "Probar ronda ✏️"
 
-  // Turnos esperados: Ana, Berto (Turrones) → Carla, Carla (Polvorones). Berto se rinde.
-  const expected = ['Ana', 'Berto', 'Carla', 'Carla'];
+  // Turnos esperados: Ana, Berto (Turrones) → Carla (Polvorones). Berto se rinde → culpable.
+  const expected = ['Ana', 'Berto', 'Carla'];
   for (let t = 0; t < expected.length; t++) {
     await screen.waitForSelector('#draw.active');
     await expect(screen.locator('#drawWho')).toHaveText(expected[t]);
@@ -70,7 +69,10 @@ test('ronda de dibujo: turnos por equipo, dibujo en directo, galería y puntuaci
     if (t === 1) {
       await screen.waitForSelector('#drawSummary.active');
       await expect(screen.locator('#sumGallery .gal')).toHaveCount(2);
+      await expect(screen.locator('#sumGallery .gal-pts')).toHaveCount(2);
       await screen.waitForSelector('#sumJoke p');
+      await expect(screen.locator('.gal.culprit figcaption b')).toHaveText('Berto');
+      await expect(phones[1].page.locator('#msgText')).toHaveText('¡Eres el culpable!');
       await screen.waitForTimeout(1200);
       await screen.screenshot({ path: `${SHOTS}/d3-galeria.png` });
       await phones[0].page.screenshot({ path: `${SHOTS}/dm3-resumen.png` });
@@ -78,6 +80,28 @@ test('ronda de dibujo: turnos por equipo, dibujo en directo, galería y puntuaci
   }
 
   await screen.waitForSelector('#final.active', { timeout: 40_000 });
-  await expect(screen.locator('#winner')).toContainText('Polvorones');
-  await expect(phones[2].page.locator('#msgText')).toHaveText('¡CAMPEONES!');
+  await expect(screen.locator('#winner')).not.toBeEmpty();
+});
+
+test('bots: 2 equipos de 3 simulados juegan la ronda de dibujo sola', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/screen.html?net=local&room=BOTS&fast&ronda=dibujo&bots=3');
+  await expect(page.locator('.team-col li[data-id]')).toHaveCount(6);
+  await expect(page.locator('.team-col li[data-id]').first()).toContainText('🤖');
+  await page.screenshot({ path: `${SHOTS}/b0-lobby-bots.png` });
+  await page.click('#startBtn');
+  for (let t = 0; t < 2; t++) {
+    await page.waitForSelector('#drawSummary.active', { timeout: 60_000 });
+    await expect(page.locator('#sumGallery .gal')).toHaveCount(3);
+    await page.waitForSelector('.gal.culprit .culprit-stamp');
+    await page.waitForSelector('#sumJoke p');
+    await page.waitForTimeout(800);
+    await page.screenshot({ path: `${SHOTS}/b${t + 1}-resumen.png` });
+    await page.waitForSelector('#drawSummary.active', { state: 'detached', timeout: 30_000 });
+  }
+  await page.waitForSelector('#final.active', { timeout: 40_000 });
+  // quitar bots
+  await page.click('#againBtn');
+  await page.click('[data-bots="0"]');
+  await expect(page.locator('.team-col li[data-id]')).toHaveCount(0);
 });

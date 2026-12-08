@@ -1,0 +1,52 @@
+/* Ronda de música "La Orquesta": carriles en el proyector, tarjetas de veredicto y mando-instrumento. */
+
+/* ---------- pantalla ---------- */
+.music-stage { position: relative; flex: 1; min-height: 0; margin: 1.5vh 0; border: 5px solid var(--ink); border-radius: 18px; background: rgba(7, 26, 20, .75); box-shadow: 8px 8px 0 var(--ink); overflow: hidden; }
+.music-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.music-info { position: absolute; left: 50%; bottom: 4%; transform: translateX(-50%); display: none; width: max-content; max-width: 90%;
+  background: var(--cream); color: var(--ink); border: 4px solid var(--ink); border-radius: 14px; box-shadow: 6px 6px 0 var(--ink);
+  padding: .5em 1em; font-weight: 800; font-size: clamp(1rem, 1.7vw, 1.9rem); text-align: center; line-height: 1.35; }
+.music-info.on { display: block; }
+.music-lyric { min-height: 1.3em; text-align: center; font-family: var(--display); color: var(--gold); text-shadow: 4px 4px 0 var(--ink);
+  font-size: clamp(1.2rem, 2.6vw, 3rem); line-height: 1.15; }
+
+.ms-tutti { font-family: var(--display); font-size: clamp(1rem, 1.8vw, 2rem); background: var(--gold); color: var(--ink); border: 4px solid var(--ink); border-radius: 999px; padding: .2em .8em; box-shadow: 4px 4px 0 var(--ink); }
+.m-cards { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(min(var(--n), 3), minmax(0, 1fr)); gap: 4.5vh 1.6vw; align-content: center; padding: 3vh 2vw 1.5vh; }
+.mcard { position: relative; background: var(--cream); color: var(--ink); border: 5px solid var(--ink); border-top: 14px solid var(--c); border-radius: 16px; box-shadow: 7px 7px 0 var(--ink);
+  display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: 'i n p' 'b b b' 's s s'; align-items: center; gap: .3em .7em; padding: .7em .9em; }
+.m-inst { grid-area: i; font-size: clamp(2rem, 3.6vw, 4rem); line-height: 1; }
+.m-name { grid-area: n; font-family: var(--display); font-size: clamp(1.1rem, 1.9vw, 2.2rem); line-height: 1; }
+.m-name small { display: block; font-family: var(--body); font-weight: 800; font-size: .5em; opacity: .65; margin-top: .25em; }
+.m-pct { grid-area: p; font-family: var(--display); font-size: clamp(1.1rem, 1.9vw, 2.2rem); text-align: right; line-height: 1; }
+.m-pct b { font-size: 1.5em; font-weight: 400; }
+.m-pct em { display: block; font-family: var(--body); font-style: normal; font-weight: 800; font-size: .5em; opacity: .7; }
+.m-bar { grid-area: b; height: 14px; background: rgba(0, 0, 0, .12); border: 3px solid var(--ink); border-radius: 999px; overflow: hidden; }
+.m-bar span { display: block; height: 100%; background: var(--c); }
+.m-stats { grid-area: s; font-weight: 800; font-size: clamp(.8rem, 1.2vw, 1.3rem); opacity: .8; }
+.m-award { position: absolute; right: 10px; top: -1.9em; font-family: var(--display); font-size: clamp(.9rem, 1.4vw, 1.6rem); background: var(--gold); color: var(--ink);
+  border: 4px solid var(--ink); border-radius: 10px; padding: .15em .5em; box-shadow: 4px 4px 0 var(--ink); white-space: nowrap; }
+.mcard.shame .m-award { background: #e63946; color: var(--cream); }
+.mcard.shame { animation: m-shake .5s 2; }
+.mcard.gold { box-shadow: 7px 7px 0 var(--ink), 0 0 0 6px var(--gold); }
+@keyframes m-shake { 25% { transform: translateX(-8px) rotate(-1deg); } 75% { transform: translateX(8px) rotate(1deg); } }
+
+/* ---------- móvil ---------- */
+.pv.music-v { justify-content: flex-start; gap: 8px; padding: 8px 12px 12px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.mp-inst { display: flex; align-items: center; gap: 12px; align-self: stretch; }
+.mp-inst .mp-emoji { font-size: 2.6rem; line-height: 1; }
+.mp-inst b { font-family: var(--display); font-weight: 400; font-size: 1.4rem; display: block; }
+.mp-inst small { opacity: .7; font-weight: 800; }
+.mp-status { align-self: stretch; text-align: center; font-weight: 800; font-size: 1rem; line-height: 1.3; min-height: 2.6em; }
+.mp-status .mp-big { display: block; font-family: var(--display); font-weight: 400; font-size: 2.2rem; color: var(--gold); line-height: 1; }
+.mp-steps { text-align: left; list-style: none; display: grid; gap: 4px; margin-bottom: 6px; }
+.mp-steps li { background: rgba(255, 255, 255, .08); border-left: 6px solid var(--team, var(--gold)); border-radius: 8px; padding: .3em .6em; }
+.mp-lane { position: relative; flex: 1; align-self: stretch; min-height: 120px; border: 4px solid var(--ink); border-radius: 14px; background: rgba(0, 0, 0, .3); overflow: hidden; }
+.mp-lane canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.mp-judge { position: absolute; left: 0; right: 0; top: 28%; text-align: center; font-family: var(--display); font-size: 1.9rem; text-shadow: 3px 3px 0 var(--ink); pointer-events: none; }
+.mp-judge.p { color: var(--gold); }
+.mp-judge.g { color: #4ee38a; }
+.mp-judge.o { color: #9ad1ff; }
+.mp-judge.x { color: #ff5964; }
+.mp-zone { align-self: stretch; height: 30vh; min-height: 140px; font-family: var(--display); font-size: 2.6rem; color: var(--ink);
+  background: var(--team, var(--gold)); border: 6px solid var(--ink); border-radius: 22px; box-shadow: 0 8px 0 var(--ink); touch-action: none; }
+.mp-zone:active { transform: translateY(5px); box-shadow: 0 3px 0 var(--ink); }

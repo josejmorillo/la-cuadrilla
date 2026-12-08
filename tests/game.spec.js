@@ -33,6 +33,7 @@ test('partida completa: el equipo que acierta más rápido gana', async ({ conte
   await phones[0].page.screenshot({ path: `${SHOTS}/m1-dentro.png` });
 
   await screen.uncheck('#rDraw'); // este test cubre solo la ronda de preguntas
+  await screen.uncheck('#rMusic');
   await screen.click('#startBtn');
 
   const playerLoop = async ({ page, right }, idx) => {

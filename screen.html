@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Bungee+Shade&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/music.css">
 </head>
 <body class="screen">
   <div class="spot spot-a"></div><div class="spot spot-b"></div>
@@ -37,14 +38,15 @@
         <span class="ctl rounds">Rondas
           <label><input type="checkbox" id="rQuiz" checked> ❓ Preguntas</label>
           <label><input type="checkbox" id="rDraw" checked> ✏️ Dibujo</label>
+          <label><input type="checkbox" id="rMusic" checked> 🎵 Orquesta</label>
         </span>
         <label class="ctl">❓ Segundos <select id="secs"><option>6</option><option>8</option><option selected>10</option><option>15</option></select></label>
-        <label class="ctl">✏️ Dibujos/equipo <select id="drawTurns"><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label>
         <label class="ctl">✏️ Segundos <select id="drawSecs"><option>45</option><option selected>60</option><option>90</option></select></label>
         <label class="ctl"><input type="checkbox" id="voice" checked> Voz</label>
         <label class="ctl file">📂 Cargar preguntas <input type="file" id="qfile" accept=".json,application/json"></label>
         <span class="ctl muted" id="qInfo">—</span>
-        <span class="ctl quick">Probar ronda <button data-round="quiz" title="Solo preguntas">❓</button><button data-round="draw" title="Solo dibujo">✏️</button></span>
+        <span class="ctl quick" id="botsSeg" title="Rellena cada equipo con jugadores simulados">🤖 Bots <button data-bots="2">×2</button><button data-bots="3">×3</button><button data-bots="0" title="Quitar bots">✖</button></span>
+        <span class="ctl quick">Probar ronda <button data-round="quiz" title="Solo preguntas">❓</button><button data-round="draw" title="Solo dibujo">✏️</button><button data-round="music" title="Solo orquesta">🎵</button></span>
         <button id="startBtn" class="big-btn">¡Empezar!</button>
       </div>
       <p class="net-badge" id="netBadge"></p>
@@ -93,6 +95,22 @@
       <div class="sum-head"><h2 class="sum-title" id="sumTitle"></h2><div class="sum-total"><span id="sumTotal">0</span><small>puntos</small></div></div>
       <div class="gallery" id="sumGallery"></div>
       <div class="joke" id="sumJoke"></div>
+    </section>
+
+    <section id="music" class="view">
+      <div class="hud">
+        <span class="counter" id="musicTeam"></span>
+        <div class="mini-scores" id="musicScores"></div>
+      </div>
+      <div class="music-stage"><canvas id="musicLanes"></canvas><div class="music-info" id="musicInfo"></div></div>
+      <p class="music-lyric" id="musicLyric"></p>
+      <div class="joke" id="musicJoke"></div>
+    </section>
+
+    <section id="musicSummary" class="view">
+      <div class="sum-head"><h2 class="sum-title" id="msTitle"></h2><span class="ms-tutti" id="msTutti"></span><div class="sum-total"><span id="msTotal">0</span><small>puntos</small></div></div>
+      <div class="m-cards" id="msCards"></div>
+      <div class="joke" id="msJoke"></div>
     </section>
 
     <section id="board" class="view">

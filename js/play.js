@@ -3,6 +3,7 @@ import { createNet } from './net.js';
 import { TEAMS, OPTIONS, fmtMs, esc } from './common.js';
 import { personalLine } from './jokes.js';
 import { COLORS, WIDTHS, fitCanvas, drawStrokes, watchSketch } from './sketch.js';
+import { renderMusicPhase, stopMusicPad } from './music-pad.js';
 
 const gsap = window.gsap;
 const $ = (s) => document.querySelector(s);
@@ -222,8 +223,10 @@ function renderDrawPhase(team) {
     }
     case 'draw-summary': {
       const items = Object.values(state.items || {});
-      const rows = items.map((it) => `<span class="sum-row" style="--c:${t.color}"><b>${esc(it.drawerName)}</b> · ${esc(it.prompt)}<br>${it.ok ? `✅ ${fmtMs(it.ms)} · +${it.pts}` : it.r === 'pass' ? '🏳️ Se rindió' : '⏰ Tiempo'}</span>`).join('');
-      return msg(t.emoji, `${t.name}: ${state.total} puntos`, `<span class="sum-list">${rows}</span>${jokeHtml(state.joke)}`);
+      const rows = items.map((it, k) => `<span class="sum-row ${k === state.culprit ? 'culprit' : ''}" style="--c:${t.color}"><b>${k === state.culprit ? '🚨 ' : ''}${esc(it.drawerName)}</b> · ${esc(it.prompt)}<br>${it.ok ? `✅ ${fmtMs(it.ms)}` : it.r === 'pass' ? '🏳️ Se rindió' : '⏰ Tiempo'} · <b>+${it.pts}</b></span>`).join('');
+      const jokes = Object.values(state.jokes || {}).map(jokeHtml).join('');
+      const guilty = state.culpritId === pid;
+      return msg(guilty ? '🚨' : t.emoji, guilty ? '¡Eres el culpable!' : `${t.name}: ${state.total} puntos`, `${guilty ? `${esc(t.name)}: ${state.total} puntos<br>` : ''}<span class="sum-list">${rows}</span>${jokes}`);
     }
     default:
       return null;
@@ -285,6 +288,8 @@ function render() {
   $('#meTeam').textContent = `${team.emoji} ${team.name}`;
   if (state.phase !== 'draw') stopDraw();
   if (state.phase.startsWith('draw')) return renderDrawPhase(team);
+  if (state.phase.startsWith('music')) return renderMusicPhase({ state, pid, me, net, base, msg, view });
+  stopMusicPad();
   const excluded = Object.values(state.excluded || {});
   const isAboutMe = excluded.includes(pid);
 

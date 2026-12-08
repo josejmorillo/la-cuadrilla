@@ -5,6 +5,8 @@ import { sfx, unlockAudio, speak } from './sfx.js';
 import { TEAMS, OPTIONS, scoreFor, shuffle, roomCode, fmtMs, esc, norm } from './common.js';
 import { revealJokes, scoresJoke, loserJoke } from './jokes.js';
 import { roundDraw } from './round-draw.js';
+import { roundMusic } from './round-music.js';
+import { initBots } from './bots.js';
 
 const gsap = window.gsap;
 const $ = (s) => document.querySelector(s);
@@ -16,7 +18,7 @@ const net = await createNet();
 const room = (P.get('room') || roomCode()).toUpperCase();
 const base = `rooms/${room}`;
 
-let settings = { teams: 2, seconds: 10, voice: true, rounds: { quiz: true, draw: true }, drawTurns: 3, drawSecs: 60 };
+let settings = { teams: 2, seconds: 10, voice: true, rounds: { quiz: true, draw: true, music: true }, drawSecs: 60 };
 let customActions = [];
 let players = {};
 let questions = [];
@@ -45,6 +47,8 @@ function show(id) {
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === id));
   gsap.fromTo(`#${id}`, { opacity: 0 }, { opacity: 1, duration: 0.4 });
 }
+
+const bots = initBots({ net, base, getPlayers: () => players, getSettings: () => settings, fast: FAST < 1 });
 
 const activePlayers = () => Object.entries(players).filter(([, p]) => p && p.team < settings.teams);
 
@@ -79,7 +83,7 @@ function renderTeams() {
     const list = Object.entries(players).filter(([, p]) => p?.team === ti);
     return `<div class="team-col" style="--c:${t.color}">
       <h3><span>${t.emoji}</span>${esc(t.name)}</h3>
-      <ul>${list.map(([id, p]) => `<li data-id="${id}" title="Clic para expulsar">${esc(p.name)}</li>`).join('') || '<li class="empty">esperando…</li>'}</ul>
+      <ul>${list.map(([id, p]) => `<li data-id="${id}" title="Clic para expulsar">${p.bot ? '🤖 ' : ''}${esc(p.name)}</li>`).join('') || '<li class="empty">esperando…</li>'}</ul>
     </div>`;
   }).join('');
   cols.querySelectorAll('li[data-id]').forEach((li) => {
@@ -90,7 +94,7 @@ function renderTeams() {
     }
     li.onclick = () => { if (confirm(`¿Expulsar a ${li.textContent}?`)) net.remove(`${base}/players/${li.dataset.id}`); };
   });
-  $('#startBtn').disabled = !((settings.rounds.quiz && questions.length) || settings.rounds.draw);
+  $('#startBtn').disabled = !((settings.rounds.quiz && questions.length) || settings.rounds.draw || settings.rounds.music);
 }
 
 // Formatos admitidos: [preguntas] o { "preguntas": [...], "acciones": ["comiéndose un kebab", ...] }
@@ -134,7 +138,13 @@ async function initLobby() {
   $('#voice').onchange = (e) => { settings.voice = e.target.checked; };
   $('#rQuiz').onchange = (e) => { settings.rounds.quiz = e.target.checked; renderTeams(); };
   $('#rDraw').onchange = (e) => { settings.rounds.draw = e.target.checked; renderTeams(); };
-  $('#drawTurns').onchange = (e) => { settings.drawTurns = Number(e.target.value); };
+  $('#rMusic').onchange = (e) => { settings.rounds.music = e.target.checked; renderTeams(); };
+  // Bots de prueba: rellenan cada equipo hasta N miembros (0 = quitar). También con ?bots=2|3
+  $('#botsSeg').addEventListener('click', (e) => {
+    const n = e.target.dataset.bots;
+    if (n === undefined) return;
+    if (n === '0') bots.clear(); else bots.fill(Number(n));
+  });
   $('#drawSecs').onchange = (e) => { settings.drawSecs = Number(e.target.value); };
   $('#qfile').onchange = async (e) => {
     const f = e.target.files[0];
@@ -144,13 +154,15 @@ async function initLobby() {
   $('#startBtn').onclick = () => startGame();
   document.querySelectorAll('[data-round]').forEach((b) => { b.onclick = () => startGame(b.dataset.round); });
   // ?ronda=dibujo | preguntas → deja marcada solo esa ronda
-  const only = { dibujo: 'draw', preguntas: 'quiz' }[P.get('ronda')];
+  const only = { dibujo: 'draw', preguntas: 'quiz', musica: 'music' }[P.get('ronda')];
   if (only) {
-    settings.rounds = { quiz: only === 'quiz', draw: only === 'draw' };
+    settings.rounds = { quiz: only === 'quiz', draw: only === 'draw', music: only === 'music' };
     $('#rQuiz').checked = settings.rounds.quiz;
     $('#rDraw').checked = settings.rounds.draw;
+    $('#rMusic').checked = settings.rounds.music;
     renderTeams();
   }
+  if (Number(P.get('bots')) > 0) bots.fill(Number(P.get('bots')));
   $('#againBtn').onclick = backToLobby;
 
   net.onValue(`${base}/players`, (v) => {
@@ -167,7 +179,7 @@ async function initLobby() {
 function backToLobby() {
   running = false;
   scores = [0, 0, 0];
-  ['answers', 'draw', 'drawCtl'].forEach((k) => net.remove(`${base}/${k}`));
+  ['answers', 'draw', 'drawCtl', 'music'].forEach((k) => net.remove(`${base}/${k}`));
   show('lobby');
   renderTeams();
   publish({ phase: 'lobby' });
@@ -177,6 +189,7 @@ function backToLobby() {
 const ROUNDS = {
   quiz: { title: 'PREGUNTAS RELÁMPAGO', run: () => roundQuiz(), ok: () => questions.length > 0 },
   draw: { title: '¡A DIBUJAR!', run: () => roundDraw(drawCtx), ok: () => true },
+  music: { title: '¡LA ORQUESTA!', run: () => roundMusic(drawCtx), ok: () => true },
 };
 
 // only = id de ronda para probarla directamente (botones "Probar ronda")
@@ -188,7 +201,7 @@ async function startGame(only = null) {
   document.documentElement.requestFullscreen?.().catch(() => {});
   running = true;
   scores = [0, 0, 0];
-  await Promise.all(['answers', 'draw', 'drawCtl'].map((k) => net.remove(`${base}/${k}`)));
+  await Promise.all(['answers', 'draw', 'drawCtl', 'music'].map((k) => net.remove(`${base}/${k}`)));
 
   for (let r = 0; r < plan.length && running; r++) {
     skipRound = false;
