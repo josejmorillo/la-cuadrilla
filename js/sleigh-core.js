@@ -16,15 +16,18 @@ export const CFG = {
   kick: 0.12, // al empezar cada pedo, empujón instantáneo equivalente a 0,12 s de empuje (respuesta inmediata)
   maxHold: 2.5, // seguridad: un pedo nunca dura más (por si se pierde el "suelto" en la red)
   r: 1.3, // radio del trineo: el disco de color es exactamente lo que choca
-  skew: 18, // grados que cada reno empuja "torcido" (la mitad a cada lado): hace girar el trineo
+  // Giro y empuje SEPARADOS (2026-12-09): cada pedo empuja recto, justo al lado contrario de su reno, y no
+  // hace girar el trineo; el giro es solo el propio (drift). Con skew > 0 los pedos empujarían torcidos y
+  // harían rotar el trineo (antes 12-18°: el efecto circular al empujar se notaba demasiado).
+  skew: 0,
   spin: 1, // multiplicador del giro
   angDrag: 0.6, // freno del giro (bajo: el trineo sigue rodando un rato)
   align: 0.25, // "patines": cuanto más rápido va, más tiende a enderezarse hacia la marcha (bajo: casi no se endereza)
   // Giro propio del trineo: cada pocos segundos cambia a otra velocidad de giro y sentido al azar, para que
   // los renos vayan rotando alrededor y nadie se quede siempre delante frenando.
-  drift: { min: 35, max: 90, every: [2, 5], pull: 1.1 }, // grados/s, segundos entre cambios, fuerza
+  drift: { min: 30, max: 70, every: [2, 5], pull: 1.1 }, // grados/s, segundos entre cambios, fuerza
   crashFreeze: 1.8, // segundos parado tras un choque (caída por la cornisa o pino)
-  ghost: 2.2, // segundos de invulnerabilidad al volver
+  ghost: 3, // segundos de invulnerabilidad (parpadeando) al volver; no se acaba encima de un obstáculo
   crashPenalty: 150, // puntos que resta cada choque
   timeLimit: 180, // seguridad: si no llegan, se acaba (sin vidas: solo hay que llegar a la meta)
 };
@@ -52,7 +55,8 @@ export const OBST = [
 ];
 
 // Forma del recorrido (ajustable): amplitud (m) y periodo (m) de las ondas que suman la curva.
-export const TRACK = { waves: [{ A: 7, P: 220 }, { A: 2.5, P: 95 }, { A: 0.8, P: 41 }], trees: true };
+// 2026-12-09: curvas más cerradas (antes 7/220, 2,5/95, 0,8/41) para obligar a empujar de lado.
+export const TRACK = { waves: [{ A: 8, P: 150 }, { A: 4, P: 70 }, { A: 1, P: 35 }], trees: true };
 
 // Mismo recorrido para todos los equipos (misma semilla): carrera justa.
 export function makeTrack(seed = 1, fast = false) {
@@ -199,14 +203,22 @@ export function step(s, track, dt = CFG.dt) {
   if (s.freeze > 0) {
     s.freeze -= dt;
     if (s.freeze > 0) return null;
+    s.y = safeY(track, s.y);
     s.x = track.center(s.y);
     s.vx = 0;
     s.vy = 2.5;
-    s.om = 0;
     s.ghost = CFG.ghost;
     return { type: 'respawn' };
   }
-  s.ghost = Math.max(0, s.ghost - dt);
+  if (s.ghost > 0) {
+    // fantasma: no se acaba mientras esté encima de un obstáculo, y una barandilla invisible
+    // impide que se caiga por la cornisa justo al volver
+    const lim = track.halfW(s.y) - CFG.r;
+    const dx = s.x - track.center(s.y);
+    if (Math.abs(dx) > lim) { s.x = track.center(s.y) + Math.sign(dx) * lim; if (Math.sign(s.vx) === Math.sign(dx)) s.vx = 0; }
+    const over = track.items.some((o) => Math.abs(o.y - s.y) < 3 && Math.hypot(o.x - s.x, o.y - s.y) < o.r + CFG.r + 0.3);
+    s.ghost = over ? Math.max(s.ghost - dt, 0.3) : Math.max(0, s.ghost - dt);
+  }
   const D = CFG.drift;
   if ((s.spinT -= dt) <= 0) {
     const rr = s.rng || Math.random;
@@ -237,6 +249,18 @@ export function step(s, track, dt = CFG.dt) {
   s.vy = 0;
   s.freeze = CFG.crashFreeze;
   return ev;
+}
+
+// Punto de reaparición tras un choque: pasado el obstáculo con el que chocó y con hueco despejado delante
+// (sin nada en los 9 m siguientes), para no volver a estamparse nada más aparecer.
+export function safeY(track, y) {
+  let at = y;
+  for (let k = 0; k < 6; k++) {
+    const block = track.items.find((o) => o.y > at - 3 && o.y < at + 9);
+    if (!block) break;
+    at = block.y + 3.5;
+  }
+  return Math.min(at, track.L - 1);
 }
 
 // ---------- puntuación ----------

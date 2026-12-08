@@ -43,7 +43,14 @@ function mount() {
 
 // Ajuste "💨 Pedos" en el lobby, junto a las rondas. Se monta al cargar el módulo.
 function injectLobbyOption() {
-  if (document.querySelector('#fartMode')) return;
+  const existing = document.querySelector('#fartMode'); // ya está en la tarjeta de Renos del lobby
+  if (existing) {
+    if (existing.dataset.bound) return;
+    existing.dataset.bound = '1';
+    existing.value = localStorage.getItem('lc-fart-mode') || 'all';
+    existing.onchange = () => localStorage.setItem('lc-fart-mode', existing.value);
+    return;
+  }
   const anchor = document.querySelector('#rSleigh')?.closest('.ctl') || document.querySelector('.controls');
   if (!anchor) return;
   const saved = localStorage.getItem('lc-fart-mode') || 'all';
@@ -207,7 +214,7 @@ export async function roundSleigh(ctx) {
 
   // Choques entre trineos de distintos equipos: rebote elástico (no cuenta como choque, pero empuja hacia el borde…)
   // Distancia de choque con margen para los renos del borde: así los trineos no se montan uno encima de otro.
-  const BUMP_R = CFG.r + 0.5;
+  const BUMP_R = CFG.r + 1.1; // ~4,8 m entre centros: renos y nombres de dos trineos no se pisan
   function bumps() {
     for (let i = 0; i < teams.length; i++) for (let j = i + 1; j < teams.length; j++) {
       const A = teams[i].s;
@@ -307,10 +314,21 @@ export async function roundSleigh(ctx) {
   const cams = {};
 
   // Vista del mundo en [x0, x0+w] centrada en focusY; pinta los trineos de `who`.
+  // El foco se ajusta para que TODOS los trineos de `who` quepan enteros (renos y nombres incluidos):
+  // en la vista compartida, el que va detrás ya no queda cortado en el borde inferior.
+  const MARGIN = 3.2; // m de margen alrededor de cada trineo
   function drawView(key, x0, w, focusY, who, now) {
     const scale = scaleFor();
     const top = HUD_H;
     const vh = H - top;
+    {
+      const bY = top + vh * 0.76;
+      const ys = who.map((T) => T.s.y);
+      const lo = Math.min(...ys);
+      const hi = Math.max(...ys);
+      focusY = Math.min(focusY, lo + (H - bY) / scale - MARGIN); // el de detrás, por encima del borde inferior
+      focusY = Math.max(focusY, hi - (bY - top) / scale + MARGIN); // el de delante, por debajo del superior
+    }
     const cam = (cams[key] ??= { x: track.center(focusY) });
     cam.x += (track.center(focusY + 5) - cam.x) * 0.05;
     const shk = Math.max(0, ...who.map((T) => T.shake));
@@ -556,8 +574,10 @@ export async function roundSleigh(ctx) {
     const ys = teams.map((T) => T.s.y);
     const spread = Math.max(...ys) - Math.min(...ys);
     // histéresis: juntos si caben de sobra, separados si uno se escapa
-    if (merged && spread > vis * 0.55) merged = false;
-    else if (!merged && spread < vis * 0.35) merged = true;
+    // (con margen arriba y abajo para que quepan los dos trineos enteros)
+    const fit = vis - 2 * MARGIN;
+    if (merged && spread > fit * 0.9) merged = false;
+    else if (!merged && spread < fit * 0.6) merged = true;
     if (merged || teams.length === 1) {
       const focus = ys.reduce((a, b) => a + b, 0) / ys.length;
       drawView('all', 0, W, focus, teams, now);

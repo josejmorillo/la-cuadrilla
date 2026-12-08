@@ -166,8 +166,8 @@ function refreshQuestions() {
   questions = FAST < 1 ? pool : pickQuestions(pool, settings.quizCount);
   qSource = extraName || 'banco';
   const nPers = pool.filter((q) => q.about).length;
-  $('#qInfo').textContent = `${questions.length} por partida · banco ${pool.length - nPers}`
-    + `${nPers ? ` + ${nPers} personales` : ''}${customPhrases.length ? ` + ${customPhrases.length} frases` : ''}${extraName ? ` · ${extraName}` : ''}`;
+  $('#qInfo').textContent = `${questions.length} por partida · ${pool.length - nPers} del banco`
+    + `${nPers ? ` + ${nPers} personales` : ' · sin personales'}${customPhrases.length ? ` + ${customPhrases.length} frases` : ''}`;
   renderTeams();
 }
 
