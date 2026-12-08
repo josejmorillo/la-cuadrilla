@@ -373,3 +373,20 @@ body.pad {
 .sum-row { border-left: 8px solid var(--c, var(--gold)); background: rgba(255, 255, 255, .07); border-radius: 10px; padding: .35em .6em; font-size: .95rem; line-height: 1.25; }
 .sum-row b { font-family: var(--display); font-weight: 400; }
 .sum-row.culprit { border-left-color: #e63946; background: rgba(230, 57, 70, .18); }
+
+/* Panel de voz pro (ElevenLabs) */
+.voice-btn { background: rgba(255, 255, 255, .08); color: inherit; border: 2px solid var(--gold); padding: .3em .8em; border-radius: 10px; cursor: pointer; font-family: inherit; }
+.voice-btn.on { background: var(--gold); color: var(--ink); }
+.voice-dlg { margin: auto; background: var(--cream); color: var(--ink); border: 6px solid var(--ink); border-radius: 18px; padding: 1.4em 1.6em; width: min(560px, 90vw); }
+.voice-dlg::backdrop { background: rgba(0, 0, 0, .6); }
+.voice-dlg h3 { margin: 0 0 .4em; }
+.voice-dlg form { display: flex; flex-direction: column; gap: .7em; font-weight: 700; }
+.voice-dlg label { display: flex; flex-direction: column; gap: .2em; }
+.voice-dlg label.chk { flex-direction: row; align-items: center; gap: .5em; }
+.voice-dlg input, .voice-dlg select, .voice-dlg button { font: inherit; padding: .35em .6em; border-radius: 8px; border: 3px solid var(--ink); }
+.voice-dlg button { background: var(--gold); cursor: pointer; }
+.voice-dlg .row { display: flex; gap: .5em; flex-wrap: wrap; align-items: center; }
+.voice-dlg .row select { flex: 1; }
+.voice-dlg .end { justify-content: flex-end; }
+.voice-dlg .muted { font-weight: 400; opacity: .75; margin: 0; }
+.voice-dlg .vmsg { min-height: 1.3em; margin: 0; font-weight: 600; }

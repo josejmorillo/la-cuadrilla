@@ -610,7 +610,7 @@ export async function roundSleigh(ctx) {
       <p class="sl-try">📱 ¡Probad ya vuestros pedos! (no cuenta)</p>`;
     $('#slInfo').classList.add('on');
     gsap.fromTo('#slInfo', { y: 40, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5 });
-    speak(sleighTutorial().join(' '));
+    speak(sleighTutorial());
     await wait(32000);
     if (!isRunning()) return;
 

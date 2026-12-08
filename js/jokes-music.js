@@ -1,5 +1,6 @@
 // Chistes y premios irónicos de la ronda de música. Plantillas: {name} {inst} {taps} {notes} {pct} {team} {ms}
 import { instById } from './music-core.js';
+import { voiced } from './voice.js';
 
 const used = new Map();
 function pick(cat, list, vars = {}) {
@@ -9,7 +10,7 @@ function pick(cat, list, vars = {}) {
   const s = free[Math.floor(Math.random() * free.length)];
   u.add(list.indexOf(s));
   used.set(cat, u);
-  return s.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '');
+  return voiced(s.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? ''));
 }
 
 const T = {
@@ -17,12 +18,12 @@ const T = {
     '{name} con {inst}: el metrónomo humano. Sospechamos que ha ensayado en la ducha.',
     '{name} ha clavado el {pct}%. La Escolanía de Montserrat ya ha pedido su teléfono.',
     '{name}, {pct}% de precisión. Lo único que ha estado a la altura de este equipo.',
-    '{name} ha tocado {inst} como si su herencia dependiera de ello.',
+    '{name} ha tocado {inst} como si su herencia dependiera de ello. [laughs]',
   ],
   worst: [
     '{name} con {inst}: {pct}%. No ha tocado un villancico, ha presentado una denuncia por ruido.',
-    'A {name} le dimos {inst}. Error nuestro. Pedimos disculpas a los vecinos.',
-    '{name}: {pct}%. Hay lavadoras centrifugando con más ritmo.',
+    'A {name} le dimos {inst}. [sighs] Error nuestro. Pedimos disculpas a los vecinos.',
+    '{name}: {pct}%. [sarcastic] Hay lavadoras centrifugando con más ritmo.',
     '{name} ha seguido su propio compás. Uno que solo existe en su cabeza.',
   ],
   worstGood: [
@@ -51,12 +52,12 @@ const T = {
     [0.6, '{team} han sonado a villancico. Con fe y un par de copas, incluso a uno bonito.'],
     [0.4, '{team} han sonado como una charanga a las 6 de la mañana: con ganas, sin rumbo.'],
     [0.2, 'Lo de {team} no era un villancico, era la prueba de sonido de una obra.'],
-    [0, '{team}: los Reyes Magos han devuelto el disco. Y los camellos han pedido el traslado.'],
+    [0, '{team}: los Reyes Magos han devuelto el disco. [laughs] Y los camellos han pedido el traslado.'],
   ],
   replay: [
     'Y ahora, con todos ustedes… lo que ha sonado de verdad.',
-    'Escuchemos la grabación. Que el jurado no aparte la cara.',
-    'Repetición de la jugada. Si hay niños en la sala, que se tapen los oídos.',
+    'Escuchemos la grabación. [mischievously] Que el jurado no aparte la cara.',
+    'Repetición de la jugada. [whispers] Si hay niños en la sala, que se tapen los oídos.',
   ],
 };
 
@@ -99,8 +100,10 @@ export function musicAwards(stats) {
 
 export function musicTeamJoke(team, avg) {
   const [, s] = T.team.find(([min]) => avg >= min);
-  return s.replace('{team}', team);
+  return voiced(s.replace('{team}', team));
 }
+
+export const voiceTemplates = () => [...Object.values(T).flat(2), ...TUTORIAL.map((s) => s.text)].filter((s) => typeof s === 'string');
 
 export const replayJoke = () => pick('replay', T.replay);
 
@@ -119,8 +122,8 @@ export const TUTORIAL = [
   { act: 'notes', text: 'A ver, Mozarts. Este juego es para mancos… pero os lo explico, que no tengo mucha fe en vuestro oído.' },
   { act: 'notes', text: 'Cada uno tendrá un instrumento en el móvil. Cuando la bola llegue al aro dorado: ¡tocáis! Ni antes, ni después.' },
   { act: 'perfect', text: 'Cuanto más centrada en el aro, más puntos. Mirad: esto es un perfecto.' },
-  { act: 'bad', text: 'Y esto… es lo que vais a hacer vosotros.' },
+  { act: 'bad', text: voiced('Y esto… [sarcastic] es lo que vais a hacer vosotros.') },
   { act: 'star', text: 'Las estrellas son para todo el equipo a la vez. Si falla uno, falla el equipo. Como en la vida.' },
   { act: 'notes', text: 'Primero, doce golpes de calentamiento todos juntos: no puntúan, sirven para afinar vuestros móviles. Luego, cada uno lo suyo.' },
-  { act: 'notes', text: 'Subid el volumen y quitad el modo silencio. Suerte. La vais a necesitar.' },
+  { act: 'notes', text: voiced('Subid el volumen y quitad el modo silencio. Suerte. [mischievously] La vais a necesitar.') },
 ];

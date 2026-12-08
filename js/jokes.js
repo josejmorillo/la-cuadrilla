@@ -1,58 +1,59 @@
 // Comentarios irónicos del presentador. {n} = nombre, {ms} = tiempo, {team} = equipo.
 import { fmtMs } from './common.js';
+import { voiced } from './voice.js';
 
 const T = {
   fastest: [
-    '{n} ha contestado en {ms}. Ni había terminado de leer. Sospechoso.',
-    '¡{n} en {ms}! Más rápido que el cuñado cuando llega la cuenta… huyendo.',
-    '{n} en {ms}. Que alguien le revise el móvil, por si acaso.',
-    '{n}, {ms}. Ese dedo no es humano.',
+    '{n} ha contestado en {ms}. Ni había terminado de leer. [suspicious] Sospechoso.',
+    '[excited] ¡{n} en {ms}! Más rápido que el cuñado cuando llega la cuenta… [laughs] huyendo.',
+    '{n} en {ms}. [whispers] Que alguien le revise el móvil, por si acaso.',
+    '{n}, {ms}. [amazed] Ese dedo no es humano.',
     '{n} lo sabía antes de que existiera la pregunta.',
   ],
   slowestOk: [
-    '{n} ha acertado… justo a tiempo para las uvas del año que viene.',
-    '{n} lo ha pensado tanto que le ha crecido barba. Pero ha acertado.',
-    '{n}: lento pero seguro. Como el wifi del pueblo.',
+    '{n} ha acertado… [sarcastic] justo a tiempo para las uvas del año que viene.',
+    '{n} lo ha pensado tanto que le ha crecido barba. [sighs] Pero ha acertado.',
+    '{n}: lento pero seguro. [sarcastic] Como el wifi del pueblo.',
     '{n} ha acertado en {ms}. Lo importante es llegar.',
   ],
   fastWrong: [
-    '{n} se ha equivocado más rápido que nadie. Eso también es un talento.',
+    '{n} se ha equivocado más rápido que nadie. [sarcastic] Eso también es un talento.',
     '{n} ha fallado con una seguridad que da envidia.',
-    '{n}: confianza total, conocimiento cero.',
+    '{n}: confianza total… [laughs] conocimiento cero.',
     '{n} ha fallado en {ms}. Ni se lo ha pensado. Y se nota.',
-    'Aplausos para {n}, que ha fallado sin dudar ni un segundo.',
+    '[sarcastic] Aplausos para {n}, que ha fallado sin dudar ni un segundo.',
   ],
   noAnswer: [
     '{n} seguía buscando el móvil entre los polvorones.',
-    '{n} se ha quedado en Babia. Babia manda saludos.',
+    '{n} se ha quedado en Babia. [laughs] Babia manda saludos.',
     '¿{n}? Se le ha dormido el dedo. O todo lo demás.',
     '{n} no ha contestado. Estrategia: si no juegas, no fallas.',
-    '{n} estaba a otra cosa. Al jamón, probablemente.',
+    '{n} estaba a otra cosa. [whispers] Al jamón, probablemente.',
   ],
   allWrong: [
-    'Nadie lo sabía. Brindemos por la ignorancia colectiva.',
-    'Ni uno. Vuestros profesores están llorando ahora mismo.',
+    'Nadie lo sabía. [sighs] Brindemos por la ignorancia colectiva.',
+    'Ni uno. [sad] Vuestros profesores están llorando ahora mismo.',
     'Cero aciertos. Esto es un concurso, no una tertulia.',
   ],
   allRight: [
     'Todos bien. Pregunta demasiado fácil: el guionista queda despedido.',
-    'Pleno. Así no hay quien haga chistes.',
+    'Pleno. [sighs] Así no hay quien haga chistes.',
   ],
   teamFirst: [
     '{team} van en cabeza. Que alguien revise sus móviles.',
-    '{team} lideran. Disfrutadlo, que dura poco.',
+    '{team} lideran. [mischievously] Disfrutadlo, que dura poco.',
     '{team} arriba del todo. Humildad, por favor.',
   ],
   teamLast: [
-    '{team}, tranquilos: lo importante es participar. Eso dicen siempre los que pierden.',
+    '{team}, tranquilos: lo importante es participar. [sarcastic] Eso dicen siempre los que pierden.',
     '{team} van últimos. Pero con mucho estilo.',
-    '{team}: el marcador no miente, pero duele.',
+    '{team}: el marcador no miente… [sighs] pero duele.',
     '{team} siguen en la cola. Como en la lotería.',
   ],
   finalLoser: [
     '{team}: el año que viene os traemos ruedines.',
     '{team}, no habéis perdido: habéis ganado experiencia.',
-    '{team} se llevan el premio de consolación: fregar los platos.',
+    '{team} se llevan el premio de consolación: [laughs] fregar los platos.',
   ],
 };
 
@@ -63,7 +64,7 @@ Object.assign(T, {
     'En {s}. Esto huele a ensayo previo.',
   ],
   drawOk: [
-    '{n} ha dibujado algo y el equipo lo ha entendido. Milagro de Navidad.',
+    '{n} ha dibujado algo y el equipo lo ha entendido. [amazed] Milagro de Navidad.',
     'Acertado en {s}. No era arte, pero era suficiente.',
     '{p} sale favorecido en el dibujo. Mucho más que en persona.',
     'Acertado. El Museo del Prado no ha llamado, pero tampoco ha denunciado.',
@@ -74,10 +75,10 @@ Object.assign(T, {
     '{n} ha sudado ese dibujo. Y el equipo, entenderlo.',
   ],
   drawFail: [
-    'Nadie ha entendido el dibujo de {n}. Ni {n}.',
-    'Picasso tuvo una etapa así. No terminó bien.',
+    'Nadie ha entendido el dibujo de {n}. [laughs] Ni {n}.',
+    'Picasso tuvo una etapa así. [sighs] No terminó bien.',
     '{p}, siento que te hayan dibujado así. De verdad.',
-    'Eso no era {p}. Eso era una denuncia.',
+    'Eso no era {p}. [laughs] Eso era una denuncia.',
     'Ese dibujo se va directo a la nevera de la abuela. Por detrás.',
   ],
   drawPass: [
@@ -116,7 +117,7 @@ function pick(key, vars = {}) {
   if (!options.length) { list.forEach((_, i) => used.delete(`${key}${i}`)); options = list; }
   const s = options[Math.floor(Math.random() * options.length)];
   used.add(`${key}${list.indexOf(s)}`);
-  return s.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '');
+  return voiced(s.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? ''));
 }
 
 // rows: ranking ya ordenado [{ n, ok, c, ms }]. Devuelve hasta 2 frases: elogio y pulla.
@@ -144,6 +145,9 @@ export function scoresJoke(teams) {
   if (first.score === last.score) return 'Empate técnico. O empate de incompetencia, según se mire.';
   return Math.random() < 0.5 ? pick('teamFirst', { team: first.name }) : pick('teamLast', { team: last.name });
 }
+
+// Todas las plantillas (para precalentar la voz pro).
+export const voiceTemplates = () => Object.values(T).flat();
 
 export const loserJoke = (teamName) => pick('finalLoser', { team: teamName });
 

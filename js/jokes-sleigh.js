@@ -1,4 +1,6 @@
 // Chistes y premios de la ronda "Los Renos del Polvorón". Plantillas: {name} {team} {n} {time} {pct} {e}
+import { voiced } from './voice.js';
+
 const used = new Map();
 function pick(cat, vars = {}) {
   const list = T[cat];
@@ -8,35 +10,35 @@ function pick(cat, vars = {}) {
   const s = free[Math.floor(Math.random() * free.length)];
   u.add(list.indexOf(s));
   used.set(cat, u);
-  return s.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '');
+  return voiced(s.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? ''));
 }
 
 const T = {
   tutorial: [
-    'Señoras y señores: los renos de Papá Noel se han comido todos los polvorones de la cena. Y ahora, claro, van propulsados.',
+    '[excited] Señoras y señores: los renos de Papá Noel se han comido todos los polvorones de la cena. Y ahora, claro… [laughs] van propulsados.',
     'Cada uno de vosotros es un reno pegado al trineo. Mientras pulsáis, vuestro reno se tira un pedo… y empuja el trineo hacia el lado contrario.',
     'Los de atrás aceleran, los de delante frenan, los de los lados giran. Si todos pulsáis a lo loco, el trineo se va al pino. Coordinaos, que para eso sois familia.',
     'Mantened pulsado: cuanto más rato, más empuje… y más gases gastáis. Y cuidado, que el trineo resbala y los bordes son cornisas: el que se sale, al vacío. Tres vidas. ¡Probad vuestros gases!',
   ],
   go: [
-    '¡Que empiece la traca!',
+    '[excited] ¡Que empiece la traca!',
     '¡Soltad los polvorones!',
-    '¡A tirarse pedos con responsabilidad!',
+    '[excited] ¡A tirarse pedos con responsabilidad! [laughs]',
   ],
   crash: [
     '¡{team} contra el {e}! Eso es por repetir turrón.',
-    '¡{team} se estampa! El trineo tiene seguro, pero vuestro orgullo no.',
+    '[shouts] ¡{team} se estampa! [laughs] El trineo tiene seguro, pero vuestro orgullo no.',
     '¡Pumba! {team} acaba de inventar el trineo de choque.',
     '¡{team} fuera! Papá Noel va a tener que pagar la franquicia.',
     '¡{team}, eso era un {e}, no la meta!',
     '¡Ay, {team}! Rudolph ha visto el {e} y ha decidido abrazarlo.',
   ],
   edge: [
-    '¡{team} al vacío! Saludad a las águilas.',
+    '[shouts] ¡{team} al vacío! [laughs] Saludad a las águilas.',
     '¡{team} se despeña! Papá Noel ya está llamando a los de rescate.',
     '¡{team} ha descubierto el atajo más rápido: la caída libre!',
     '¡{team} por la cornisa! Como la cena de Nochebuena: se fue de las manos.',
-    '¡Aaaaah! {team} ha confundido la montaña con un tobogán.',
+    '[shouts] ¡Aaaaah! {team} ha confundido la montaña con un tobogán.',
   ],
   dead: [
     '¡{team} sin vidas! Ese trineo ya solo sirve para leña… si alguien baja a buscarlo.',
@@ -44,21 +46,22 @@ const T = {
     '{team} ha llegado al {pct}% del camino. El resto, andando.',
   ],
   done: [
-    '¡{team} cruza la meta en {time}! ¡Rudolph llora de emoción!',
+    '[excited] ¡{team} cruza la meta en {time}! ¡Rudolph llora de emoción!',
     '¡{team} en meta! {time}. Y sin un solo pino en la conciencia… o casi.',
     '¡Meta para {team}! {time}. Esos renos han digerido de maravilla.',
   ],
   winner: [
     '¡{team} gana la carrera! La coordinación más gaseosa de la historia.',
-    'Ganan {team}. Nunca unos pedos habían estado tan bien sincronizados.',
+    'Ganan {team}. [laughs] Nunca unos pedos habían estado tan bien sincronizados.',
   ],
   allDead: [
-    'Ningún trineo ha llegado. Papá Noel ha decidido repartir este año por Amazon.',
+    'Ningún trineo ha llegado. [sighs] Papá Noel ha decidido repartir este año por Amazon.',
     'Cero equipos en meta. Los pinos del camino han ganado esta ronda.',
   ],
 };
 
-export const sleighTutorial = () => T.tutorial;
+export const voiceTemplates = () => Object.values(T).flat();
+export const sleighTutorial = () => T.tutorial.map(voiced);
 export const sleighGo = () => pick('go');
 export const crashLine = (team, kind, e) => pick(kind === 'edge' ? 'edge' : 'crash', { team, e: E_NAME[e] || 'pino' });
 export const deadLine = (team, pct) => pick('dead', { team, pct });

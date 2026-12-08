@@ -44,6 +44,7 @@
         <label class="ctl">❓ Segundos <select id="secs"><option>6</option><option>8</option><option selected>10</option><option>15</option></select></label>
         <label class="ctl">✏️ Segundos <select id="drawSecs"><option>45</option><option selected>60</option><option>90</option></select></label>
         <label class="ctl"><input type="checkbox" id="voice" checked> Voz</label>
+        <button type="button" class="ctl voice-btn" id="voiceBtn" title="Voz expresiva con ElevenLabs">🎙️ <span id="voiceState">Voz pro</span></button>
         <label class="ctl file">📂 Cargar preguntas <input type="file" id="qfile" accept=".json,application/json"></label>
         <span class="ctl muted" id="qInfo">—</span>
         <span class="ctl quick" id="botsSeg" title="Rellena cada equipo con jugadores simulados">🤖 Bots <button data-bots="2">×2</button><button data-bots="3">×3</button><button data-bots="0" title="Quitar bots">✖</button></span>
@@ -132,6 +133,19 @@
 
   <div id="intro" class="intro"><div class="intro-inner"><span class="intro-kicker" id="introKicker"></span><h2 class="intro-title" id="introTitle"></h2></div></div>
 
+  <dialog id="voiceDlg" class="voice-dlg">
+    <form method="dialog">
+      <h3>🎙️ Voz pro del presentador</h3>
+      <p class="muted">ElevenLabs v3: entonación, emociones y risas. La clave se guarda solo en este navegador. Si falla o tarda, habla la voz normal.</p>
+      <label>Clave API <input type="password" id="vKey" autocomplete="off" placeholder="sk_…"></label>
+      <div class="row"><button type="button" id="vLoad">Cargar mis voces</button><select id="vVoice"><option value="">— elige voz —</option></select></div>
+      <label>Estilo <select id="vStab"><option value="0">Creativo (más emoción)</option><option value="0.5">Natural</option><option value="1">Estable</option></select></label>
+      <label class="chk"><input type="checkbox" id="vOn"> Usar voz pro</label>
+      <div class="row"><button type="button" id="vTest">▶ Probar</button><button type="button" id="vWarm">🔥 Precalentar frases</button><button type="button" id="vClear">🗑️ Borrar caché</button></div>
+      <p id="vMsg" class="vmsg"></p>
+      <div class="row end"><button value="close">Cerrar</button></div>
+    </form>
+  </dialog>
   <script src="vendor/gsap.min.js"></script>
   <script src="vendor/confetti.browser.js"></script>
   <script type="module" src="js/screen.js"></script>

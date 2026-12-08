@@ -1,4 +1,6 @@
 // Efectos de sonido sintetizados con WebAudio (sin ficheros). Requiere un clic previo (unlockAudio).
+import { speakParts } from './voice.js';
+
 let ctx;
 
 export function unlockAudio() {
@@ -58,14 +60,28 @@ export const sfx = {
   },
 };
 
+// Voz del navegador (fallback de voice.js). En Edge prefiere las voces neuronales "Natural", mucho más humanas.
+// Resuelve al terminar de hablar (con tope, por si el navegador no avisa).
+function browserSpeak(text) {
+  if (!('speechSynthesis' in window) || !text) return Promise.resolve();
+  return new Promise((resolve) => {
+    const u = new SpeechSynthesisUtterance(text);
+    const es = speechSynthesis.getVoices().filter((v) => v.lang?.startsWith('es'));
+    u.voice = es.find((v) => v.lang === 'es-ES' && /natural/i.test(v.name))
+      || es.find((v) => v.lang === 'es-ES' && /google/i.test(v.name))
+      || es.find((v) => v.lang === 'es-ES') || es[0] || null;
+    u.lang = 'es-ES';
+    u.rate = 1.05;
+    u.pitch = 1.05;
+    const t = setTimeout(resolve, 1500 + text.length * 90);
+    u.onend = u.onerror = () => { clearTimeout(t); resolve(); };
+    speechSynthesis.speak(u);
+  });
+}
+
+// text: frase o lista de frases (se dicen seguidas). Corta lo que se estuviera diciendo.
+// Con ElevenLabs configurado (panel 🎙️ de la pantalla) usa la voz expresiva; si no, la del navegador.
 export function speak(text, enabled = true) {
-  if (!enabled || !('speechSynthesis' in window)) return;
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  const voices = speechSynthesis.getVoices();
-  u.voice = voices.find((v) => v.lang === 'es-ES' && /google/i.test(v.name)) || voices.find((v) => v.lang?.startsWith('es')) || null;
-  u.lang = 'es-ES';
-  u.rate = 1.05;
-  u.pitch = 1.05;
-  speechSynthesis.speak(u);
+  if (!enabled) return;
+  speakParts(text, browserSpeak);
 }

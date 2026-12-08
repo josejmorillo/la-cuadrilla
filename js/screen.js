@@ -3,7 +3,10 @@ import { createNet, NET_MODE } from './net.js';
 import { qrcode } from '../vendor/qrcode.mjs';
 import { sfx, unlockAudio, speak } from './sfx.js';
 import { TEAMS, OPTIONS, scoreFor, shuffle, roomCode, fmtMs, esc, norm } from './common.js';
-import { revealJokes, scoresJoke, loserJoke } from './jokes.js';
+import { revealJokes, scoresJoke, loserJoke, voiceTemplates as quizVoice } from './jokes.js';
+import { voiceTemplates as musicVoice } from './jokes-music.js';
+import { voiceTemplates as sleighVoice } from './jokes-sleigh.js';
+import { voiceCfg, saveVoiceCfg, premiumReady, voiceProblem, listVoices, voicePending, prewarm, clearVoiceCache } from './voice.js';
 import { roundDraw } from './round-draw.js';
 import { roundMusic } from './round-music.js';
 import { roundSleigh } from './round-sleigh.js';
@@ -120,6 +123,91 @@ function setQuestions(qs, source) {
   renderTeams();
 }
 
+// ---------- Voz pro (ElevenLabs) ----------
+// Frases conocidas antes de jugar: se generan con "Precalentar" para que suenen sin espera ni internet.
+// Las plantillas con {team} se expanden con los nombres de equipo; las que llevan nombres/tiempos se generan en directo.
+function voiceLines() {
+  const teams = TEAMS.slice(0, settings.teams).map((t) => t.name);
+  const expand = (tpl) => {
+    const keys = [...tpl.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
+    if (!keys.length) return [tpl];
+    return keys.every((k) => k === 'team') ? teams.map((n) => tpl.replaceAll('{team}', n)) : [];
+  };
+  const plan = Object.keys(ROUNDS).filter((id) => settings.rounds[id] && ROUNDS[id].ok());
+  const tpl = [...quizVoice(), ...(settings.rounds.music ? musicVoice() : []), ...(settings.rounds.sleigh ? sleighVoice() : [])];
+  return [
+    '¡Atención, atención! ¡Siguiente ronda!',
+    ...plan.map((id, i) => `RONDA ${i + 1}. ${ROUNDS[id].title}`),
+    ...teams.map((n) => `TURNO DE. ${n.toUpperCase()}`),
+    ...(settings.rounds.quiz ? questions.map((q) => q.q) : []),
+    ...tpl.flatMap(expand),
+  ];
+}
+
+function initVoicePanel() {
+  const dlg = $('#voiceDlg');
+  const msg = (t) => { $('#vMsg').textContent = t; };
+  const refresh = () => {
+    $('#voiceBtn').classList.toggle('on', premiumReady());
+    $('#voiceState').textContent = premiumReady() ? `Voz pro: ${voiceCfg.voiceName || 'activa'}` : 'Voz pro';
+  };
+  const fillVoices = (list) => {
+    const opt = (v) => `<option value="${esc(v.id)}">${esc(v.name)}${v.lang ? ` (${esc(v.lang)})` : ''}</option>`;
+    const mine = list.filter((v) => v.mine !== false);
+    const rest = list.filter((v) => v.mine === false);
+    $('#vVoice').innerHTML = '<option value="">— elige voz —</option>'
+      + (mine.length ? `<optgroup label="⭐ Mis voces">${mine.map(opt).join('')}</optgroup>` : '')
+      + (rest.length ? `<optgroup label="Predeterminadas de ElevenLabs">${rest.map(opt).join('')}</optgroup>` : '');
+    $('#vVoice').value = voiceCfg.voiceId;
+  };
+  const save = () => saveVoiceCfg({
+    key: $('#vKey').value.trim(),
+    voiceId: $('#vVoice').value,
+    voiceName: $('#vVoice').selectedOptions[0]?.textContent.replace(/ \(.*\)$/, '') || '',
+    stability: Number($('#vStab').value),
+    on: $('#vOn').checked,
+  });
+  if (voiceCfg.voiceId) fillVoices([{ id: voiceCfg.voiceId, name: voiceCfg.voiceName || voiceCfg.voiceId }]);
+  $('#vKey').value = voiceCfg.key;
+  $('#vStab').value = String(voiceCfg.stability);
+  $('#vOn').checked = voiceCfg.on;
+  refresh();
+
+  $('#voiceBtn').onclick = () => { msg(voiceProblem()); dlg.showModal(); };
+  window.addEventListener('lc-voice-problem', (e) => { msg(`${e.detail} → usando la voz normal.`); refresh(); });
+  dlg.addEventListener('close', () => { save(); refresh(); });
+  ['#vKey', '#vVoice', '#vStab', '#vOn'].forEach((s) => $(s).addEventListener('change', () => { save(); refresh(); }));
+  $('#vLoad').onclick = async () => {
+    msg('Cargando voces…');
+    try {
+      const list = await listVoices($('#vKey').value.trim());
+      fillVoices(list);
+      const first = list.find((v) => v.mine) || list[0];
+      if (!voiceCfg.voiceId && first) $('#vVoice').value = first.id;
+      save(); refresh();
+      msg(`${list.filter((v) => v.mine).length} voces tuyas (arriba, ⭐) y ${list.filter((v) => !v.mine).length} predeterminadas.`);
+    } catch (e) { msg(e.message); }
+  };
+  $('#vTest').onclick = () => {
+    save(); refresh();
+    unlockAudio();
+    speak('[excited] ¡Bienvenidos a La Cuadrilla! [sarcastic] El concurso donde la dignidad… se queda en casa. [laughs]', true);
+    msg(premiumReady() ? 'Probando voz pro (la primera vez tarda unos segundos)…' : 'Sin voz pro configurada: suena la del navegador.');
+  };
+  $('#vWarm').onclick = async () => {
+    save(); refresh();
+    if (!premiumReady()) return msg('Primero pon la clave y elige una voz.');
+    msg('Calculando…');
+    const { total, todo, chars } = await voicePending(voiceLines());
+    if (!todo.length) return msg(`Las ${total} frases conocidas ya están listas.`);
+    if (!confirm(`Generar ${todo.length} frases (~${chars} caracteres de tu cuota de ElevenLabs)?`)) return msg('');
+    const r = await prewarm(todo, (p) => msg(`Generando ${p.done + p.fail}/${p.total}…${p.fail ? ` (${p.fail} fallos)` : ''}`));
+    msg(r.problem || `Listo: ${r.done} generadas${r.fail ? `, ${r.fail} fallidas (sonarán con la voz normal)` : ''}.`);
+    refresh();
+  };
+  $('#vClear').onclick = async () => { await clearVoiceCache(); msg('Caché de voz borrada.'); };
+}
+
 async function initLobby() {
   await net.remove(base);
   renderQr();
@@ -153,6 +241,7 @@ async function initLobby() {
     if (!f) return;
     try { setQuestions(validQuestions(JSON.parse(await f.text())), f.name); } catch (err) { alert(err.message); }
   };
+  initVoicePanel();
   $('#startBtn').onclick = () => startGame();
   document.querySelectorAll('[data-round]').forEach((b) => { b.onclick = () => startGame(b.dataset.round); });
   // ?ronda=dibujo | preguntas → deja marcada solo esa ronda
@@ -397,7 +486,7 @@ function showJoke(sel, jokes) {
   const el = $(sel);
   el.innerHTML = `<span class="mic">🎙️</span><div>${jokes.map((j) => `<p>${esc(j)}</p>`).join('')}</div>`;
   gsap.fromTo(el, { scale: 0.3, opacity: 0, rotation: -4 }, { scale: 1, opacity: 1, rotation: 0, duration: 0.6, ease: 'back.out(2)' });
-  speak(jokes.join(' '), settings.voice);
+  speak(jokes, settings.voice);
 }
 
 function revealAnimation(correct, answers, fastest) {
