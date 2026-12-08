@@ -65,27 +65,44 @@ function header(inst, sub) {
   $('#mpInst').innerHTML = `<span class="mp-emoji">${inst.emoji}</span><span><b>${esc(inst.name)}</b><small>${sub}</small></span>`;
 }
 
-// Antes de empezar: explica su parte y deja probar el sonido (de paso desbloquea el audio en iOS).
+// Antes de empezar: una sola consigna y un carril de práctica (bolas cada 1,2 s que caen al aro). Tocar suena
+// y da "¡Perfecto! / Bien…" sin puntuar; de paso desbloquea el audio en iOS. Los patrones de estrofa/estribillo
+// ya se ven en las bolas durante la canción, así que no se explican aquí.
 function readyPad(state, pid, inst, key, net) {
   clock ??= createClock(net);
   header(inst, 'Tu instrumento');
-  $('#mpStatus').innerHTML = `<ol class="mp-steps">
-    <li>🔥 <b>Calentamiento</b> (${songFor(state.fast).warm} golpes, no puntúa): todos en cada golpe</li>
-    <li>🎵 <b>Estrofa</b>: ${esc(inst.descA)}</li>
-    <li>🚀 <b>Estribillo</b>: ${esc(inst.descB)}</li>
-    <li>🌟 <b>¡TODOS!</b>: un golpe todos a la vez</li></ol>
-    <small>🎯 Toca cuando la bola esté <b>dentro del aro</b>: cuanto más centrada, más puntos.<br>🔊 Sube el volumen (y quita el modo silencio). Toca abajo para probar.</small>`;
-  $('#mpJudge').textContent = '';
+  $('#mpStatus').innerHTML = '<span class="mp-big">Toca cuando la bola entre en el aro 🎯</span><small>Practica aquí, no puntúa · 🔊 sube el volumen</small>';
+  const judgeEl = $('#mpJudge');
+  judgeEl.textContent = '';
   $('#mpOver').className = 'mp-over';
   const zone = $('#mpZone');
   const cv = $('#mpCanvas');
-  cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
   zone.textContent = `${inst.emoji} ¡TOCA AQUÍ!`;
-  const onTap = (e) => { e.preventDefault(); getAudio().hit(inst.id); pulse(zone); };
+  const STEP = 1200;
+  const t0 = performance.now() + 1500;
+  const demo = () => { const t = performance.now(); const k = Math.max(0, Math.floor((t - t0) / STEP)); return { t, chart: [-1, 0, 1, 2, 3].map((d) => ({ t: t0 + (k + d) * STEP })).filter((n) => n.t >= t0) }; };
+  const taps = [];
+  let burst = null;
+  let raf = 0;
+  const onTap = (e) => {
+    e.preventDefault();
+    getAudio().hit(inst.id);
+    pulse(zone);
+    const { t, chart } = demo();
+    taps.push(t);
+    if (taps.length > 8) taps.shift();
+    const j = judgeTap(chart, t);
+    burst = { at: t, grade: j.grade };
+    judgeEl.textContent = tapLabel(j.grade);
+    judgeEl.className = `mp-judge ${j.grade}`;
+    window.gsap.fromTo(judgeEl, { scale: 1.5, opacity: 1 }, { scale: 1, opacity: 0.9, duration: 0.3, ease: 'back.out(2)' });
+  };
   const unlock = () => getAudio(); // iOS desbloquea el audio en touchend/click
+  const frame = () => { const { t, chart } = demo(); drawLane(cv, chart, t, taps, burst); raf = requestAnimationFrame(frame); };
+  frame();
   zone.addEventListener('pointerdown', onTap);
   zone.addEventListener('touchend', unlock);
-  return { key, stop() { zone.removeEventListener('pointerdown', onTap); zone.removeEventListener('touchend', unlock); } };
+  return { key, stop() { cancelAnimationFrame(raf); zone.removeEventListener('pointerdown', onTap); zone.removeEventListener('touchend', unlock); } };
 }
 
 function pulse(el) { window.gsap.fromTo(el, { scale: 0.94 }, { scale: 1, duration: 0.18, ease: 'power2.out' }); }

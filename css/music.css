@@ -38,8 +38,7 @@
 .mp-inst small { opacity: .7; font-weight: 800; }
 .mp-status { align-self: stretch; text-align: center; font-weight: 800; font-size: 1rem; line-height: 1.3; min-height: 2.6em; }
 .mp-status .mp-big { display: block; font-family: var(--display); font-weight: 400; font-size: 2.2rem; color: var(--gold); line-height: 1; }
-.mp-steps { text-align: left; list-style: none; display: grid; gap: 4px; margin-bottom: 6px; }
-.mp-steps li { background: rgba(255, 255, 255, .08); border-left: 6px solid var(--team, var(--gold)); border-radius: 8px; padding: .3em .6em; }
+.mp-status small { display: block; opacity: .7; margin-top: 4px; }
 .mp-lane { position: relative; flex: 1; align-self: stretch; min-height: 120px; border: 4px solid var(--ink); border-radius: 14px; background: rgba(0, 0, 0, .3); overflow: hidden; }
 .mp-lane canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .mp-judge { position: absolute; left: 0; right: 0; top: 28%; text-align: center; font-family: var(--display); font-size: 1.9rem; text-shadow: 3px 3px 0 var(--ink); pointer-events: none; }

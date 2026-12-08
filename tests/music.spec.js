@@ -48,7 +48,7 @@ test('ronda de música: calibración, puntuación, repetición y premios', async
   // Turno 1: Turrones (Ana + Berto)
   await screen.waitForSelector('#music.active', { timeout: 20_000 });
   await phones[0].page.waitForSelector('#vMusic.active');
-  await expect(phones[0].page.locator('.mp-steps li')).toHaveCount(4);
+  await expect(phones[0].page.locator('#mpStatus .mp-big')).toContainText('aro');
   await expect(phones[2].page.locator('#msgText')).toContainText('La orquesta de');
   await phones[0].page.screenshot({ path: `${SHOTS}/mm0-instrumento.png` });
   await Promise.all([autoplay(phones[0].page, 'good'), autoplay(phones[1].page, 'spam')]);
