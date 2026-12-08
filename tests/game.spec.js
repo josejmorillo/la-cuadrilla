@@ -59,10 +59,15 @@ test('partida completa: el equipo que acierta más rápido gana', async ({ conte
     await expect(phones[1].page.locator('#rvList li.me')).toContainText('❌');
     await phones[1].page.waitForSelector('.rv-jokes p');
     await phones[1].page.screenshot({ path: `${SHOTS}/m3-ranking.png` });
-    await screen.waitForSelector('#joke p');
-    await screen.screenshot({ path: `${SHOTS}/3b-chiste.png` });
-    await screen.waitForSelector('#board.active');
-    await screen.waitForSelector('#boardJoke p');
+    // con voz activada el chiste solo se dice: sin bocadillo de texto en pantalla
+    await expect(phones[1].page.locator('.rv-jokes p')).toHaveCount(1); // un solo chiste por pregunta
+    await expect(screen.locator('#joke p')).toHaveCount(0);
+    // marcador cada 3 preguntas, con el ranking de inútiles al lado de las barras
+    await screen.waitForSelector('#board.active', { timeout: 40_000 });
+    await expect(screen.locator('#qCounter')).toHaveText(/Pregunta 3 \//);
+    await expect(screen.locator('#useless .u-row')).toHaveCount(3);
+    await expect(screen.locator('#useless .u-row').first()).toContainText('Berto'); // el que falla todo, el peor
+    await expect(screen.locator('#boardJoke p')).toHaveCount(0);
     await screen.screenshot({ path: `${SHOTS}/4-marcador.png` });
     await phones[0].page.screenshot({ path: `${SHOTS}/m4-marcador.png` });
   };

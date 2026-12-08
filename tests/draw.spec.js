@@ -113,7 +113,7 @@ test('ronda de dibujo: palabras compartidas, avisos, fallos, rendirse y clasific
     await screen.waitForSelector('#drawStamp.on');
     await expect(screen.locator('#drawStamp')).toContainText(t === 2 ? 'SE RINDE' : 'COMPLETA');
     if (t === 0) {
-      await screen.waitForSelector('#drawJoke p');
+      await screen.waitForTimeout(400); await expect(screen.locator('#drawJoke p')).toHaveCount(0); // con voz: chiste solo hablado
       await expect(screen.locator('#drawGuessers li', { hasText: 'Eva' })).toContainText('🟩×1');
       await expect(screen.locator('#drawGuessers li', { hasText: 'Berto' })).toContainText('🟩×2');
       await screen.screenshot({ path: `${SHOTS}/d2-resultado.png` });
@@ -123,7 +123,7 @@ test('ronda de dibujo: palabras compartidas, avisos, fallos, rendirse y clasific
 
   await screen.waitForSelector('#drawRank.active', { timeout: 30_000 });
   await expect(screen.locator('#rankBest li').first()).toContainText('Dani');
-  await screen.waitForSelector('#rankJoke p');
+  await screen.waitForTimeout(400); await expect(screen.locator('#rankJoke p')).toHaveCount(0); // con voz: chiste solo hablado
   await screen.screenshot({ path: `${SHOTS}/d3-clasificacion.png` });
   await expect(ph('Dani').locator('#msgText')).toContainText('mejor');
 
@@ -156,7 +156,7 @@ test('bots: 2 equipos de 3 simulados juegan la ronda de dibujo sola', async ({ p
   await page.waitForSelector('#drawRank.active', { timeout: 120_000 });
   await expect(page.locator('#rankBest li')).toHaveCount(3);
   await expect(page.locator('#rankWorst li')).toHaveCount(3);
-  await page.waitForSelector('#rankJoke p');
+  await page.waitForTimeout(400); await expect(page.locator('#rankJoke p')).toHaveCount(0); // con voz: chiste solo hablado
   await page.screenshot({ path: `${SHOTS}/b2-clasificacion-bots.png` });
   await page.waitForSelector('#final.active', { timeout: 40_000 });
   await page.click('#againBtn');

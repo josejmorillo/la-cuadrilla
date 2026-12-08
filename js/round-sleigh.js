@@ -8,7 +8,7 @@
 import { TEAMS, esc, shuffle } from './common.js';
 import { CFG, serverClock, makeTrack, makeSleigh, assignReindeer, step, applyThrust, pushStrength, pushVec, gasTick, sleighPoints, pilotWish, pushGain, mulberry32, clamp } from './sleigh-core.js';
 import { createFartAudio, toneOf } from './sleigh-audio.js';
-import { sleighTutorial, sleighGo, crashLine, deadLine, doneLine, sleighFinalLine, sleighAwards } from './jokes-sleigh.js';
+import { sleighTutorial, sleighGo, crashLine, doneLine, sleighFinalLine, sleighAwards } from './jokes-sleigh.js';
 
 let audio = null;
 let mounted = false;
@@ -75,7 +75,9 @@ export async function roundSleigh(ctx) {
     if (members.length) groups.push({ ti, members });
   }
   if (!groups.length) return;
-  const lane = (i) => (i - (groups.length - 1) / 2) * 3.4;
+  // carriles de salida bien separados (renos y nombres incluidos), sin salirse del camino
+  const gapX = Math.min(8, (2 * (track.halfW(0) - CFG.r - 2)) / Math.max(1, groups.length - 1));
+  const lane = (i) => (i - (groups.length - 1) / 2) * gapX;
   // Sonido de pedos (ajuste del lobby, inyectado por esta ronda): all | low | screen | off
   const fartMode = document.querySelector('#fartMode')?.value || 'all';
   if (fartMode === 'off') audio.setVolume(0); else audio.setVolume(0.55);
@@ -96,7 +98,7 @@ export async function roundSleigh(ctx) {
   });
   const pan = (i) => (teams.length === 1 ? 0 : -0.8 + (1.6 * i) / (teams.length - 1));
   const reindeer = Object.fromEntries(teams.map((T) => [`t${T.ti}`, T.rd.map(({ pid, k, a, name, tone }) => ({ pid, k, a, name, tone }))]));
-  const common = { turnId, reindeer, fart: fartMode, drain: CFG.gasDrain, regen: CFG.gasRegen, minPuff: CFG.minPuff, maxHold: CFG.maxHold, lives: CFG.lives };
+  const common = { turnId, reindeer, fart: fartMode, drain: CFG.gasDrain, regen: CFG.gasRegen, minPuff: CFG.minPuff, maxHold: CFG.maxHold };
 
   // ---------- pedos: sonido y estado ----------
   let voices = 0;
@@ -185,7 +187,7 @@ export async function roundSleigh(ctx) {
 
   function onEvent(T, ev) {
     const name = T.team.name;
-    if (ev.type === 'crash' || ev.type === 'dead') {
+    if (ev.type === 'crash') {
       T.shake = 1;
       T.boom = 1;
       T.fallKind = ev.kind;
@@ -193,17 +195,19 @@ export async function roundSleigh(ctx) {
       T.rd.forEach(stopFart);
       audio.crash({ pan: pan(T.i) });
       if (T.lastFart && T.s.t - T.lastFart.t < 1.2) T.blame[T.lastFart.pid] = (T.blame[T.lastFart.pid] || 0) + 1;
-      if (ev.type === 'dead') { sfx.wrong(); say(deadLine(name, Math.round((100 * T.s.y) / track.L)), true); } else say(crashLine(name, ev.kind, ev.e));
+      say(crashLine(name, ev.kind, ev.e));
     }
     if (ev.type === 'done') {
       T.rd.forEach(stopFart);
       sfx.correct();
       window.confetti?.({ particleCount: 120, spread: 70, origin: { x: (T.i + 0.5) / teams.length, y: 0.3 } });
-      say(doneLine(name, fmtT(T.s.finishT)), true);
+      say(doneLine(name, `${Math.round(T.s.finishT)} segundos`), true);
     }
   }
 
-  // Choques entre trineos de distintos equipos: rebote elástico (no quita vidas, pero empuja hacia el borde…)
+  // Choques entre trineos de distintos equipos: rebote elástico (no cuenta como choque, pero empuja hacia el borde…)
+  // Distancia de choque con margen para los renos del borde: así los trineos no se montan uno encima de otro.
+  const BUMP_R = CFG.r + 0.5;
   function bumps() {
     for (let i = 0; i < teams.length; i++) for (let j = i + 1; j < teams.length; j++) {
       const A = teams[i].s;
@@ -213,10 +217,10 @@ export async function roundSleigh(ctx) {
       const dx = B.x - A.x;
       const dy = B.y - A.y;
       const d = Math.hypot(dx, dy);
-      if (d >= CFG.r * 2 || d < 1e-6) continue;
+      if (d >= BUMP_R * 2 || d < 1e-6) continue;
       const nx = dx / d;
       const ny = dy / d;
-      const push = (CFG.r * 2 - d) / 2;
+      const push = (BUMP_R * 2 - d) / 2;
       A.x -= nx * push; A.y -= ny * push;
       B.x += nx * push; B.y += ny * push;
       const rel = (B.vx - A.vx) * nx + (B.vy - A.vy) * ny;
@@ -479,7 +483,7 @@ export async function roundSleigh(ctx) {
       const rx = cx + Math.cos(a) * R * 0.98;
       const ry = cy - Math.sin(a) * R * 0.98;
       emoji('🦌', rx, ry, scale * k * (1.1 + r.glow * 0.5));
-      if (!falling && s.status !== 'dead') { // nombres siempre: como el trineo gira, cada uno busca dónde está su reno
+      if (!falling) { // nombres siempre: como el trineo gira, cada uno busca dónde está su reno
         const lx = cx + Math.cos(a) * (R + scale * 1.3);
         const ly = cy - Math.sin(a) * (R + scale * 1.3);
         g.globalAlpha = Math.min(g.globalAlpha, s.status === 'ready' ? 1 : 0.6 + r.glow * 0.4);
@@ -492,10 +496,9 @@ export async function roundSleigh(ctx) {
     if (falling) label('¡AAAAH!', cx, cy - scale * 1.8, '#ffc93c', 18);
     else if (s.freeze > 0 || T.boom > 0.5) emoji('💥', cx, cy, scale * (2.6 + T.boom * 1.6));
     if (s.status === 'done') emoji('🏁', cx, cy - R - scale, scale * 1.4);
-    if (s.status === 'dead') emoji('💀', cx, cy - R - scale, scale * 1.4);
   }
 
-  // Barra superior: un tramo por equipo con vidas, avance y tiempo
+  // Barra superior: un tramo por equipo con choques, avance y tiempo
   function drawHud() {
     const w = W / teams.length;
     teams.forEach((T, i) => {
@@ -513,7 +516,7 @@ export async function roundSleigh(ctx) {
       g.fillText(`${T.team.emoji} ${T.team.name}`, x0 + 10, 26);
       g.textAlign = 'right';
       g.font = '16px sans-serif';
-      g.fillText('❤️'.repeat(Math.max(0, s.lives)) + '🖤'.repeat(Math.max(0, CFG.lives - s.lives)), x0 + w - 8, 26);
+      g.fillText(`💥 ${s.crashes.length}`, x0 + w - 8, 26);
       const pw = w - 96;
       const prog = clamp(s.y / track.L, 0, 1);
       g.fillStyle = 'rgba(255,255,255,.18)';
@@ -522,7 +525,7 @@ export async function roundSleigh(ctx) {
       g.fillRect(x0 + 10, 35, pw * prog, 8);
       g.font = '800 14px "Bricolage Grotesque", sans-serif';
       g.fillStyle = '#ffc93c';
-      const st = { done: '🏁 ', dead: '💀 ', out: '⏱️ ' }[s.status] || '';
+      const st = { done: '🏁 ', out: '⏱️ ' }[s.status] || '';
       g.fillText(st + fmtT(s.status === 'done' ? s.finishT : s.t), x0 + w - 8, 45);
     });
   }
@@ -531,7 +534,7 @@ export async function roundSleigh(ctx) {
   function columnBanner(T, x0, w) {
     const s = T.s;
     const prog = Math.round(100 * clamp(s.y / track.L, 0, 1));
-    const msg = { done: ['🏁 ¡EN META!', fmtT(s.finishT || 0), '#ffc93c'], dead: ['💀 ¡AL VACÍO!', `${prog}% del camino`, '#ff4d5e'], out: ['⏱️ ¡TIEMPO!', `${prog}% del camino`, '#3fa7ff'] }[s.status];
+    const msg = { done: ['🏁 ¡EN META!', `${fmtT(s.finishT || 0)} · 💥 ${s.crashes.length}`, '#ffc93c'], out: ['⏱️ ¡TIEMPO!', `${prog}% del camino`, '#3fa7ff'] }[s.status];
     if (!msg) return;
     g.fillStyle = 'rgba(20,12,12,.6)';
     g.fillRect(x0, H * 0.36, w, H * 0.2);
@@ -604,14 +607,16 @@ export async function roundSleigh(ctx) {
     }, 1000 / 60);
     raf = requestAnimationFrame(render);
     $('#slInfo').innerHTML = `<h3>🦌💨 ¡Cada uno es un reno!</h3>
-      <p><b>Mantén pulsado</b> tu botón = pedo que empuja el trineo <b>hacia el lado contrario</b> a tu reno. Más rato, más empuje… y más gases gastados.</p>
-      <p>🔄 Los pedos van un poco torcidos: <b>el trineo gira</b> y tu reno no empuja siempre hacia el mismo sitio. <b>Buscad vuestro nombre</b> y coordinaos. Ojo: <b>resbala</b>.</p>
-      <p>🏔️ Los bordes son <b>cornisas</b>: si os salís, al vacío. Esquivad 🎄 ⛄ 🎁. <b>3 vidas</b>.</p>
-      <p class="sl-try">📱 ¡Probad ya vuestros pedos! (no cuenta)</p>`;
+      <p><b>Mantén pulsado</b> = pedo que empuja el trineo <b>al lado contrario</b> de tu reno. El trineo gira: busca tu nombre.</p>
+      <p>🏁 Llegad a la meta. Cuenta el <b>tiempo</b> y cada <b>choque</b> resta.</p>
+      <p class="sl-try">📱 ¡Probad vuestros pedos! (no cuenta)</p>`;
     $('#slInfo').classList.add('on');
     gsap.fromTo('#slInfo', { y: 40, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5 });
     speak(sleighTutorial());
-    await wait(32000);
+    // Pausado hasta que el presentador pulse Espacio (en tests, unos segundos)
+    $('#slCount').innerHTML = fast ? '' : '<span class="sl-wait">ESPACIO para empezar</span>';
+    if (fast) await wait(20000);
+    else { await new Promise((res) => setSkip(res)); setSkip(null); }
     if (!isRunning()) return;
 
     // 2) cuenta atrás
@@ -620,7 +625,7 @@ export async function roundSleigh(ctx) {
       $('#slCount').textContent = n;
       gsap.fromTo('#slCount', { scale: 2.5, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.35, ease: 'back.out(2)' });
       sfx.tickHard();
-      await sleep(850);
+      await sleep(1000);
       if (!isRunning()) return;
     }
     for (const T of teams) {
@@ -636,7 +641,7 @@ export async function roundSleigh(ctx) {
 
     // 3) carrera
     const pushLive = () => net.set(`${base}/sleighLive`, Object.fromEntries(teams.map((T) => [`t${T.ti}`, {
-      l: T.s.lives, p: Math.round((1000 * T.s.y) / track.L) / 1000, st: T.s.status, f: T.s.freeze > 0 ? 1 : 0, t: Math.round(T.s.t * 10) / 10,
+      c: T.s.crashes.length, p: Math.round((1000 * T.s.y) / track.L) / 1000, st: T.s.status, f: T.s.freeze > 0 ? 1 : 0, t: Math.round(T.s.t * 10) / 10,
     }])));
     live = setInterval(pushLive, 300);
     await new Promise((res) => {
@@ -661,7 +666,7 @@ export async function roundSleigh(ctx) {
     for (const T of teams) {
       const pts = sleighPoints(T.s, track);
       addScore(T.ti, pts);
-      results[`t${T.ti}`] = { ti: T.ti, pts, st: T.s.status, pct: Math.round(100 * clamp(T.s.y / track.L, 0, 1)), time: T.s.finishT ? Math.round(T.s.finishT * 10) / 10 : null, lives: T.s.lives, crashes: T.s.crashes.length };
+      results[`t${T.ti}`] = { ti: T.ti, pts, st: T.s.status, pct: Math.round(100 * clamp(T.s.y / track.L, 0, 1)), time: T.s.finishT ? Math.round(T.s.finishT * 10) / 10 : null, crashes: T.s.crashes.length };
       for (const [pid, sec] of Object.entries(T.farts)) farts[pid] = Math.round(sec * 10) / 10;
       sleighAwards(T.members, farts, T.blame).forEach((a) => awards.push({ ...a, ti: T.ti }));
     }
@@ -674,13 +679,13 @@ export async function roundSleigh(ctx) {
     $('#slCards').style.setProperty('--n', teams.length);
     $('#slCards').innerHTML = ranked.map((T) => {
       const r = results[`t${T.ti}`];
-      const head = r.st === 'done' ? `🏁 En meta · ${fmtT(r.time)}` : r.st === 'dead' ? `💀 Al vacío al ${r.pct}%` : `⏱️ Se acabó el tiempo · ${r.pct}%`;
+      const head = r.st === 'done' ? `🏁 En meta · ${fmtT(r.time)}` : `⏱️ Se acabó el tiempo · ${r.pct}%`;
       const aw = awards.filter((a) => a.ti === T.ti).map((a) => `<li><span>${a.icon}</span><b>${esc(a.title)}</b> ${esc(T.members.find((m) => m.pid === a.pid)?.name || '')}</li>`).join('');
       const fl = [...T.members].sort((a, b) => (farts[b.pid] || 0) - (farts[a.pid] || 0)).map((m) => `<span>🦌 ${esc(m.name)} <b>${secs(farts[m.pid])}</b> 💨</span>`).join('');
       return `<div class="sl-card" style="--c:${T.team.color}">
         <h3>${T.team.emoji} ${esc(T.team.name)}</h3>
         <p class="sl-res">${head}</p>
-        <p class="sl-meta">${'❤️'.repeat(r.lives)}${'🖤'.repeat(CFG.lives - r.lives)} · 💥 ${r.crashes} choque${r.crashes === 1 ? '' : 's'}</p>
+        <p class="sl-meta">💥 ${r.crashes} choque${r.crashes === 1 ? '' : 's'}${r.crashes ? ` · −${r.crashes * CFG.crashPenalty} pts` : ''}</p>
         <div class="sl-pts"><span data-v="${r.pts}">0</span><small>puntos</small></div>
         <ul class="sl-aw">${aw}</ul>
         <div class="sl-farts">${fl}</div>

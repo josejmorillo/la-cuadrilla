@@ -40,11 +40,11 @@ const T = {
     '{name} ha tenido {inst} en la mano todo el rato. De adorno, al parecer.',
   ],
   early: [
-    '{name} se adelanta {ms} ms de media. Ansiedad navideña de manual.',
+    '{name} se adelanta a la música todo el rato. Ansiedad navideña de manual.',
     '{name} siempre llega antes que la música. Como a la cola de las gambas en el súper.',
   ],
   late: [
-    '{name} va {ms} ms por detrás. Como a las comidas familiares: tarde, pero llega.',
+    '{name} va siempre por detrás. Como a las comidas familiares: tarde, pero llega.',
     '{name} toca cuando ya ha pasado el golpe. Tiene el ritmo del AVE de los domingos.',
   ],
   team: [

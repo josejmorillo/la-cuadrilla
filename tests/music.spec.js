@@ -65,7 +65,7 @@ test('ronda de música: calibración, puntuación, repetición y premios', async
   await screen.waitForSelector('#musicSummary.active', { timeout: 60_000 });
   await expect(screen.locator('#msCards .mcard')).toHaveCount(2);
   await screen.waitForSelector('.m-award');
-  await screen.waitForSelector('#msJoke p');
+  await screen.waitForTimeout(400); await expect(screen.locator('#msJoke p')).toHaveCount(0); // con voz: chiste solo hablado
   await screen.waitForTimeout(1500);
   await screen.screenshot({ path: `${SHOTS}/m2-veredicto.png` });
   const pct = async (name) => Number(await screen.locator('.mcard', { hasText: name }).locator('.m-pct b').getAttribute('data-v'));
@@ -103,7 +103,7 @@ test('bots: 2 equipos de 5 simulados tocan la ronda de música sola', async ({ p
     await page.waitForSelector('#musicSummary.active', { timeout: 60_000 });
     await expect(page.locator('#msCards .mcard')).toHaveCount(5);
     await page.waitForSelector('.m-award');
-    await page.waitForSelector('#msJoke p');
+    await page.waitForTimeout(400); await expect(page.locator('#msJoke p')).toHaveCount(0); // con voz: chiste solo hablado
     await page.waitForTimeout(800);
     await page.screenshot({ path: `${SHOTS}/mb${t + 1}-bots.png` });
     await page.waitForSelector('#musicSummary.active', { state: 'detached', timeout: 30_000 });

@@ -6,7 +6,7 @@ import { TEAMS, OPTIONS, scoreFor, shuffle, roomCode, fmtMs, esc, norm } from '.
 import { revealJokes, scoresJoke, loserJoke, voiceTemplates as quizVoice } from './jokes.js';
 import { voiceTemplates as musicVoice } from './jokes-music.js';
 import { voiceTemplates as sleighVoice } from './jokes-sleigh.js';
-import { voiceCfg, saveVoiceCfg, premiumReady, voiceProblem, listVoices, voicePending, prewarm, clearVoiceCache, voiceIdle, stopVoice } from './voice.js';
+import { voiceCfg, saveVoiceCfg, premiumReady, voiceProblem, listVoices, voicePending, prewarm, clearVoiceCache, voiceIdle, stopVoice, preload } from './voice.js';
 import { roundDraw } from './round-draw.js';
 import { isValidPhrase } from './draw-words.js';
 import { roundMusic } from './round-music.js';
@@ -19,6 +19,7 @@ const $ = (s) => document.querySelector(s);
 const P = new URLSearchParams(location.search);
 const FAST = P.has('fast') ? 0.15 : 1; // solo para tests
 const READ_MS = 3000;
+const BOARD_EVERY = 3; // marcador cada N preguntas (y siempre tras la última)
 
 const net = await createNet();
 const room = (P.get('room') || roomCode()).toUpperCase();
@@ -33,6 +34,7 @@ let extra = [];     // fichero cargado (privado/): personales con "about" y/o ge
 let extraName = '';
 let qSource = '';
 let scores = [0, 0, 0];
+let pstats = {}; // por jugador (preguntas): { n, t, pts, ok, q } → "ranking de inútiles" del marcador
 let seq = 0;
 let running = false;
 let skipRound = false;
@@ -257,7 +259,7 @@ function initVoicePanel() {
 // Preguntas personales por grupo de amigos: data/grupos/index.json lista los ficheros.
 // Se elige en el lobby (👥) y se recuerda en este navegador; "sin personales" = solo el banco.
 async function loadGroup(file) {
-  localStorage.setItem('lc.group', file || 'none');
+  if (file) localStorage.setItem('lc.group', file); else localStorage.removeItem('lc.group');
   extra = []; extraName = ''; customPhrases = [];
   if (file) {
     try {
@@ -271,8 +273,10 @@ async function loadGroup(file) {
 async function initGroups() {
   let groups = [];
   try { groups = await (await fetch('data/grupos/index.json')).json(); } catch { /* sin grupos */ }
-  const saved = FAST < 1 ? 'none' : (localStorage.getItem('lc.group') ?? groups[0]?.file ?? 'none');
-  const pick = groups.some((g) => g.file === saved) ? saved : '';
+  // Por defecto, el grupo recordado o el primero de la lista. "Sin personales" no se recuerda:
+  // al recargar vuelven a estar cargadas (se quitan a mano en 👥 si hace falta).
+  const saved = localStorage.getItem('lc.group');
+  const pick = FAST < 1 ? '' : groups.some((g) => g.file === saved) ? saved : (groups[0]?.file || '');
   $('#qGroup').innerHTML = '<option value="">— sin personales —</option>'
     + groups.map((g) => `<option value="${esc(g.file)}"${g.file === pick ? ' selected' : ''}>${esc(g.name)}</option>`).join('');
   if (pick) await loadGroup(pick);
@@ -359,6 +363,7 @@ async function initLobby() {
 function backToLobby() {
   running = false;
   scores = [0, 0, 0];
+  pstats = {};
   ['answers', 'draw', 'drawCtl', 'guess', 'music', 'sleigh', 'sleighLive'].forEach((k) => net.remove(`${base}/${k}`));
   show('lobby');
   refreshQuestions(); // otra tanda para la siguiente partida
@@ -382,6 +387,8 @@ async function startGame(only = null) {
   document.documentElement.requestFullscreen?.().catch(() => {});
   running = true;
   scores = [0, 0, 0];
+  pstats = {};
+  if (settings.voice && settings.rounds.quiz && ids.includes('quiz')) preload(questions.map((q) => q.q)); // voz pro: se generan ya, en segundo plano
   await Promise.all(['answers', 'draw', 'drawCtl', 'guess', 'music', 'sleigh', 'sleighLive'].map((k) => net.remove(`${base}/${k}`)));
 
   for (let r = 0; r < plan.length && running; r++) {
@@ -399,7 +406,7 @@ async function roundQuiz() {
   for (let i = 0; i < questions.length && running && !skipRound; i++) {
     await playQuestion(i);
     if (!running || skipRound) return;
-    await showBoard(false);
+    if ((i + 1) % BOARD_EVERY === 0 || i === questions.length - 1) await showBoard(false);
   }
 }
 
@@ -508,7 +515,7 @@ async function playQuestion(i) {
   revealAnimation(correct, answers, fastest);
   await sleep(1300);
   showJoke('#joke', jokes);
-  await wait(jokes.length > 1 ? 8000 : 6000);
+  await wait(5000);
 }
 
 function collectAnswers(i, limitMs, excluded) {
@@ -557,6 +564,8 @@ function score(answers, correct, limitMs, excluded) {
     const ok = !!a && a.c === correct && a.ms <= limitMs + 300;
     const pts = ok ? scoreFor(Math.min(a.ms, limitMs), limitMs) : 0;
     results[id] = { n: p.name, t: p.team, c: a?.c ?? null, ms: a?.ms ?? null, ok, pts };
+    const st = (pstats[id] ??= { n: p.name, t: p.team, pts: 0, ok: 0, q: 0 });
+    Object.assign(st, { n: p.name, t: p.team, pts: st.pts + pts, ok: st.ok + (ok ? 1 : 0), q: st.q + 1 });
     sum[p.team] += pts;
     count[p.team] += 1;
   }
@@ -568,9 +577,11 @@ function score(answers, correct, limitMs, excluded) {
   return { results, deltas, fastest, ranking };
 }
 
+// Con voz activada el presentador lo dice y basta: sin bocadillo de texto en la pantalla.
 function showJoke(sel, jokes) {
   if (!jokes?.length) return;
   $('#answered').style.display = 'none';
+  if (settings.voice) { $(sel).innerHTML = ''; speak(jokes, true); return; }
   const el = $(sel);
   el.innerHTML = `<span class="mic">🎙️</span><div>${jokes.map((j) => `<p>${esc(j)}</p>`).join('')}</div>`;
   gsap.fromTo(el, { scale: 0.3, opacity: 0, rotation: -4 }, { scale: 1, opacity: 1, rotation: 0, duration: 0.6, ease: 'back.out(2)' });
@@ -626,10 +637,23 @@ async function showBoard(isLast) {
     gsap.to(obj, { v: scores[ti], duration: 1.2, delay: ti * 0.15, onUpdate: () => { num.textContent = Math.round(obj.v); } });
   });
   gsap.from('.crown', { y: -100, opacity: 0, duration: 0.8, delay: 1.2, ease: 'bounce.out' });
+  renderUseless();
   sfx.drumroll(1.2);
   await sleep(1500);
   showJoke('#boardJoke', [joke]);
   await wait(isLast ? 5000 : 6000);
+}
+
+// Ranking de inútiles: los jugadores con menos puntos acumulados en las preguntas (el peor arriba).
+function renderUseless() {
+  const el = $('#useless');
+  const rows = Object.values(pstats).filter((r) => r.t < settings.teams).sort((a, b) => a.pts - b.pts || a.ok - b.ok).slice(0, 6);
+  if (!rows.length) { el.innerHTML = ''; el.classList.remove('on'); return; }
+  const medal = ['💩', '🐌', '🥔'];
+  el.classList.add('on');
+  el.innerHTML = `<h4>🏆 Ranking de inútiles</h4>` + rows.map((r, k) => `
+    <div class="u-row" style="--c:${TEAMS[r.t].color}"><b>${medal[k] || k + 1}</b><span>${esc(r.n)}</span><em>${r.ok}/${r.q} ✔</em><i>${r.pts}</i></div>`).join('');
+  gsap.from('#useless .u-row', { x: 200, opacity: 0, stagger: 0.1, duration: 0.45, ease: 'back.out(1.5)', delay: 0.6 });
 }
 
 async function showFinal() {

@@ -7,7 +7,9 @@ const API = 'https://api.elevenlabs.io/v1';
 const MODEL = 'eleven_v3';
 const CACHE = 'lc-voice-v1';
 const LS = 'lc-voice';
-const TIMEOUT = 3000;
+// Cuánto se espera a ElevenLabs antes de pasar a la voz del navegador. Con 3 s, las frases generadas
+// en directo (chistes con nombres) a menudo no llegaban y sonaba la otra voz a mitad de partida.
+const TIMEOUT = 9000;
 const TAG = /\[[^\]\n]{1,40}\]\s*/g;
 
 function load() {
@@ -48,7 +50,7 @@ async function cacheUrl(text) {
   return `${location.origin}/__voice/${hash}.mp3`;
 }
 
-async function synth(text) {
+async function synth(text, retry = 2) {
   const r = await fetch(`${API}/text-to-speech/${encodeURIComponent(voiceCfg.voiceId)}?output_format=mp3_44100_128`, {
     method: 'POST',
     headers: { 'xi-api-key': voiceCfg.key, 'content-type': 'application/json', accept: 'audio/mpeg' },
@@ -56,6 +58,8 @@ async function synth(text) {
   });
   if (!r.ok) {
     const msg = await r.text().catch(() => '');
+    // 429 = demasiadas peticiones a la vez (p. ej. con el precalentado en marcha): reintentar en un momento
+    if ((r.status === 429 || r.status >= 500) && retry > 0) { await sleep(900); return synth(text, retry - 1); }
     if (r.status === 401 || r.status === 402 || /quota|credit|invalid_api_key/i.test(msg)) {
       broken = `ElevenLabs ${r.status}: ${msg.slice(0, 160)}`;
       window.dispatchEvent(new CustomEvent('lc-voice-problem', { detail: broken }));
@@ -84,10 +88,29 @@ async function getAudio(text) {
   return inflight.get(url);
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Generación anticipada en segundo plano (p. ej. las preguntas de la partida al empezar), de una en una
+// para dejar hueco a las frases en directo.
+const queue = [];
+let busy = false;
+export function preload(texts) {
+  if (!premiumReady()) return;
+  for (const t of [].concat(texts)) if (t) queue.push(ttsText(voiced(t)));
+  if (!busy) drain();
+}
+async function drain() {
+  busy = true;
+  while (queue.length && premiumReady()) {
+    const t = queue.shift();
+    try { await getAudio(t); } catch (e) { console.warn('[voz] precarga', e.message); }
+  }
+  busy = false;
+}
+
 // ---------- reproducción ----------
 let token = 0;
 let audio = null;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function stopVoice() {
   token++;
@@ -137,6 +160,7 @@ async function run(parts, fallback, my) {
     if (my !== token) return;
     if (blob && (await play(blob, my))) continue;
     if (my !== token) return;
+    console.warn(`[voz] voz del navegador para: «${stripTags(list[i]).slice(0, 60)}» (${blob ? 'no se pudo reproducir' : 'ElevenLabs no respondió a tiempo'})`);
     await fallback(stripTags(list[i]));
   }
 }

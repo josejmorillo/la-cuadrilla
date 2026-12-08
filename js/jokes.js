@@ -1,5 +1,5 @@
-// Comentarios irónicos del presentador. {n} = nombre, {ms} = tiempo, {team} = equipo.
-import { fmtMs } from './common.js';
+// Comentarios irónicos del presentador. {n} = nombre, {ms} = tiempo (en segundos redondos), {team} = equipo.
+import { sayMs } from './common.js';
 import { voiced } from './voice.js';
 
 const T = {
@@ -132,21 +132,21 @@ function pick(key, vars = {}) {
   return voiced(s.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? ''));
 }
 
-// rows: ranking ya ordenado [{ n, ok, c, ms }]. Devuelve hasta 2 frases: elogio y pulla.
+// rows: ranking ya ordenado [{ n, ok, c, ms }]. Devuelve UNA frase (para no alargar la pausa):
+// o elogio al más rápido, o pulla al peor (falló el primero / no contestó / acertó el último).
 export function revealJokes(rows) {
   if (!rows.length) return [];
   const ok = rows.filter((r) => r.ok);
   const wrong = rows.filter((r) => !r.ok && r.c !== null);
   const none = rows.filter((r) => r.c === null);
   if (!ok.length) return [pick('allWrong')];
-  const out = [pick('fastest', { n: ok[0].n, ms: fmtMs(ok[0].ms) })];
-  if (ok.length === rows.length && rows.length > 1 && Math.random() < 0.5) return [...out, pick('allRight')];
+  if (ok.length === rows.length && rows.length > 1 && Math.random() < 0.3) return [pick('allRight')];
   const roasts = [];
-  if (wrong.length) roasts.push(() => pick('fastWrong', { n: wrong[0].n, ms: fmtMs(wrong[0].ms) }));
+  if (wrong.length) roasts.push(() => pick('fastWrong', { n: wrong[0].n, ms: sayMs(wrong[0].ms) }));
   if (none.length) roasts.push(() => pick('noAnswer', { n: none[Math.floor(Math.random() * none.length)].n }));
-  if (ok.length >= 2) roasts.push(() => pick('slowestOk', { n: ok[ok.length - 1].n, ms: fmtMs(ok[ok.length - 1].ms) }));
-  if (roasts.length) out.push(roasts[Math.floor(Math.random() * roasts.length)]());
-  return out;
+  if (ok.length >= 2) roasts.push(() => pick('slowestOk', { n: ok[ok.length - 1].n, ms: sayMs(ok[ok.length - 1].ms) }));
+  if (roasts.length && Math.random() < 0.5) return [roasts[Math.floor(Math.random() * roasts.length)]()];
+  return [pick('fastest', { n: ok[0].n, ms: sayMs(ok[0].ms) })];
 }
 
 // teams: [{ name, score }]
@@ -179,7 +179,7 @@ export function turnJokes(r) {
   const vars = { n: r.drawerName, team: r.team, k: r.ok, m: r.of };
   const out = [pick(r.pass && r.ok < r.of ? 'turnPass' : r.ok === r.of && r.of ? 'turnAll' : r.ok ? 'turnSome' : 'turnNone', vars)];
   if (r.spammer?.f >= 3) out.push(pick('turnSpam', { g: r.spammer.n, f: r.spammer.f }));
-  else if (r.fastest && r.ok) out.push(pick('turnFast', { g: r.fastest.n, s: fmtMs(r.fastest.ms) }));
+  else if (r.fastest && r.ok) out.push(pick('turnFast', { g: r.fastest.n, s: sayMs(r.fastest.ms) }));
   return out;
 }
 

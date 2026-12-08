@@ -28,6 +28,12 @@ export function roomCode() {
   return Array.from({ length: 4 }, () => L[Math.floor(Math.random() * L.length)]).join('');
 }
 
+// Para la voz: segundos redondos (las milésimas las lee mal y no aportan nada).
+export function sayMs(ms) {
+  const s = Math.round((Number(ms) || 0) / 1000);
+  return s < 1 ? 'menos de un segundo' : s === 1 ? 'un segundo' : `${s} segundos`;
+}
+
 export const fmtMs = (ms) => (ms / 1000).toFixed(3).replace('.', ',') + ' s';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

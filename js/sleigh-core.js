@@ -16,14 +16,17 @@ export const CFG = {
   kick: 0.12, // al empezar cada pedo, empujón instantáneo equivalente a 0,12 s de empuje (respuesta inmediata)
   maxHold: 2.5, // seguridad: un pedo nunca dura más (por si se pierde el "suelto" en la red)
   r: 1.3, // radio del trineo: el disco de color es exactamente lo que choca
-  skew: 12, // grados que cada reno empuja "torcido" (la mitad a cada lado): hace girar el trineo
+  skew: 18, // grados que cada reno empuja "torcido" (la mitad a cada lado): hace girar el trineo
   spin: 1, // multiplicador del giro
-  angDrag: 0.9, // freno del giro (bajo: el trineo sigue rodando un rato)
-  align: 1, // "patines": cuanto más rápido va, más tiende a enderezarse hacia la marcha
+  angDrag: 0.6, // freno del giro (bajo: el trineo sigue rodando un rato)
+  align: 0.25, // "patines": cuanto más rápido va, más tiende a enderezarse hacia la marcha (bajo: casi no se endereza)
+  // Giro propio del trineo: cada pocos segundos cambia a otra velocidad de giro y sentido al azar, para que
+  // los renos vayan rotando alrededor y nadie se quede siempre delante frenando.
+  drift: { min: 35, max: 90, every: [2, 5], pull: 1.1 }, // grados/s, segundos entre cambios, fuerza
   crashFreeze: 1.8, // segundos parado tras un choque (caída por la cornisa o pino)
   ghost: 2.2, // segundos de invulnerabilidad al volver
-  lives: 3,
-  timeLimit: 150,
+  crashPenalty: 150, // puntos que resta cada choque
+  timeLimit: 180, // seguridad: si no llegan, se acaba (sin vidas: solo hay que llegar a la meta)
 };
 
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -157,8 +160,9 @@ export function makeSleigh(seed = 1, x0 = 0) {
   const r = mulberry32(seed * 7 + 3);
   return {
     x: x0, y: 0, vx: 0, vy: 0, t: 0, x0, th: 0, om: 0, // th: giro (grados, antihorario), om: grados/s
-    lives: CFG.lives, freeze: 0, ghost: 0,
-    status: 'ready', // ready → play → done | dead | out
+    freeze: 0, ghost: 0,
+    status: 'ready', // ready → play → done | out
+    rng: r, spinW: 0, spinT: 0.5, // giro propio (ver CFG.drift)
     finishT: null, crashes: [], fartT: 0,
     windPh: r() * 10, windA: 0.35 + r() * 0.25,
   };
@@ -178,7 +182,7 @@ export function applyThrust(s, r, acc, secs) {
 
 const wind = (s) => s.windA * (Math.sin(s.t * 0.55 + s.windPh) + 0.5 * Math.sin(s.t * 1.7 + s.windPh * 2));
 
-// Un paso fijo de física. Devuelve un evento si pasa algo ('crash' | 'dead' | 'done' | 'out' | 'respawn').
+// Un paso fijo de física. Devuelve un evento si pasa algo ('crash' | 'done' | 'out' | 'respawn').
 export function step(s, track, dt = CFG.dt) {
   if (s.status === 'ready') { // calentamiento: el trineo está atado con un muelle a la salida
     s.vx += (-6 * (s.x - s.x0) - 2.2 * s.vx) * dt;
@@ -203,6 +207,13 @@ export function step(s, track, dt = CFG.dt) {
     return { type: 'respawn' };
   }
   s.ghost = Math.max(0, s.ghost - dt);
+  const D = CFG.drift;
+  if ((s.spinT -= dt) <= 0) {
+    const rr = s.rng || Math.random;
+    s.spinW = (rr() < 0.5 ? -1 : 1) * (D.min + rr() * (D.max - D.min));
+    s.spinT = D.every[0] + rr() * (D.every[1] - D.every[0]);
+  }
+  s.om += (s.spinW - s.om) * D.pull * dt;
   s.om += -CFG.align * (180 / Math.PI) * Math.sin(rad(s.th)) * Math.min(1, Math.hypot(s.vx, s.vy) / 5) * dt;
   s.om *= Math.exp(-CFG.angDrag * dt);
   s.th += s.om * dt;
@@ -220,26 +231,25 @@ export function step(s, track, dt = CFG.dt) {
   const off = Math.abs(s.x - track.center(s.y)) > track.halfW(s.y) - CFG.r * 0.6;
   const hit = off ? null : track.items.find((o) => Math.abs(o.y - s.y) < 3 && Math.hypot(o.x - s.x, o.y - s.y) < o.r + CFG.r);
   if (!off && !hit) return null;
-  s.lives--;
   const ev = { type: 'crash', kind: off ? 'edge' : 'tree', e: hit?.e || null, t: s.t, y: s.y, x: s.x };
   s.crashes.push(ev);
   s.vx = 0;
   s.vy = 0;
-  if (s.lives <= 0) { s.status = 'dead'; return { ...ev, type: 'dead' }; }
   s.freeze = CFG.crashFreeze;
   return ev;
 }
 
 // ---------- puntuación ----------
-// Hasta 1800 por distancia; si llegáis a la meta, +600 y hasta +600 más por rapidez. Máx. 3000.
+// Sin vidas: hay que llegar a la meta. En meta: 1500 + hasta 1500 por rapidez − 150 por choque (mín. 300).
+// Si se acaba el tiempo sin llegar: hasta 1200 por distancia − 150 por choque (mín. 0). Máx. 3000.
 export function sleighPoints(s, track) {
-  const prog = clamp(s.y / track.L, 0, 1);
-  let pts = 1800 * prog;
+  const crashes = s.crashes.length * CFG.crashPenalty;
   if (s.status === 'done') {
     const par = track.L / 5.4;
-    pts += 600 + 600 * clamp((CFG.timeLimit - s.finishT) / (CFG.timeLimit - par), 0, 1);
+    const speed = clamp((CFG.timeLimit - s.finishT) / (CFG.timeLimit - par), 0, 1);
+    return Math.round(Math.max(300, 1500 + 1500 * speed - crashes));
   }
-  return Math.round(pts);
+  return Math.round(Math.max(0, 1200 * clamp(s.y / track.L, 0, 1) - crashes));
 }
 
 // ---------- piloto automático (bots y pruebas) ----------

@@ -58,10 +58,10 @@ export function renderSleighPhase({ state, pid, me, net, base, msg, view }) {
       const aw = Object.values(state.awards || {}).find((a) => a.pid === pid);
       const n = state.farts?.[pid] || 0;
       if (!mine) return msg('📺', 'Mira la pantalla');
-      const head = mine.st === 'done' ? `🏁 En meta en ${String(mine.time).replace('.', ',')} s` : mine.st === 'dead' ? `💀 Estampados al ${mine.pct}%` : `⏱️ Tiempo agotado al ${mine.pct}%`;
+      const head = (mine.st === 'done' ? `🏁 En meta en ${String(mine.time).replace('.', ',')} s` : `⏱️ Tiempo agotado al ${mine.pct}%`) + ` · 💥 ${mine.crashes || 0}`;
       const rows = res.map((r) => { const T = TEAMS[r.ti]; return `<span class="sp-row ${r.ti === me.team ? 'me' : ''}" style="--c:${T.color}">${T.emoji} <b>${esc(T.name)}</b> · ${r.pts} pts</span>`; }).join('');
       const jokes = [aw?.line, state.joke].filter(Boolean).map((j) => `<span class="sp-joke">🎙️ ${esc(j)}</span>`).join('');
-      return msg(aw ? aw.icon : mine.st === 'done' ? '🏁' : '💀', aw ? aw.title : `${t.name}: ${mine.pts} puntos`,
+      return msg(aw ? aw.icon : mine.st === 'done' ? '🏁' : '⏱️', aw ? aw.title : `${t.name}: ${mine.pts} puntos`,
         `${head}<br>Tu pedo: <b>${String(n).replace('.', ',')} s</b> 💨${aw ? `<br>${esc(t.name)}: ${mine.pts} puntos` : ''}<span class="sp-list">${rows}</span>${jokes}`);
     }
     default:
@@ -81,7 +81,7 @@ function startPad({ state, pid, me, t, list, my, net, base }) {
   const totalMs = my.map(() => 0); // ms de pedo acumulados por reno (lo que se manda)
   const press = my.map(() => null); // { t0, voice } mientras se mantiene pulsado
   let phase = state.phase;
-  let live = { l: state.lives || 3, p: 0, st: 'ready', f: 0 };
+  let live = { c: 0, p: 0, st: 'ready', f: 0 };
   let statusUntil = 0;
 
   // sonido: volumen según el ajuste de la pantalla + silencio local (🔇) guardado en el móvil
@@ -107,12 +107,11 @@ function startPad({ state, pid, me, t, list, my, net, base }) {
   const status = (html, ms = 0) => { $('#spStatus').innerHTML = html; statusUntil = ms ? performance.now() + ms : 0; };
   const baseStatus = () => {
     if (live.st === 'done') return '🏁 ¡En meta! Ya podéis respirar… o no';
-    if (live.st === 'dead') return '💀 Sin vidas. El trineo está en el fondo del barranco';
     if (live.st === 'out') return '⏱️ ¡Se acabó el tiempo!';
     if (live.f) return '💥 ¡Estampados! Volvéis enseguida…';
     return phase === 'sleigh-ready' ? '🧪 Calentamiento: ¡prueba tu pedo! (no cuenta)' : '🛷 ¡Coordinaos! Mira la pantalla';
   };
-  const canFart = () => !(live.st === 'dead' || live.st === 'done' || live.st === 'out' || live.f);
+  const canFart = () => !(live.st === 'done' || live.st === 'out' || live.f);
   const clock = serverClock(net);
   // at = hora común del toque: la pantalla mide cuánto tarda en llegar (latencia de red)
   const send = (i, on) => net.set(`${base}/sleigh/${turnId}/${pid}/k${my[i].k}`, { on: on ? 1 : 0, ms: Math.round(totalMs[i]), at: Math.round(clock.now()) });
@@ -169,12 +168,12 @@ function startPad({ state, pid, me, t, list, my, net, base }) {
   btns.addEventListener('touchend', unlock);
   btns.addEventListener('contextmenu', noMenu);
 
-  let lastLives = live.l;
+  let lastCrashes = 0;
   const unsubLive = net.onValue(`${base}/sleighLive/t${me.team}`, (v) => {
     if (!v) return;
     live = v;
-    if (v.l < lastLives) { press.forEach((_, i) => up(i)); navigator.vibrate?.([220, 80, 220]); status('💥 ¡CHOQUE! Coordinaos, por favor', 1600); }
-    lastLives = v.l;
+    if ((v.c || 0) > lastCrashes) { press.forEach((_, i) => up(i)); navigator.vibrate?.([220, 80, 220]); status('💥 ¡CHOQUE! Coordinaos, por favor', 1600); }
+    lastCrashes = v.c || 0;
   });
 
   let raf = 0;
@@ -191,7 +190,7 @@ function startPad({ state, pid, me, t, list, my, net, base }) {
       b.style.setProperty('--gas', gas[i].toFixed(3));
       b.classList.toggle('empty', gas[i] < 0.08);
     });
-    $('#spLives').textContent = '❤️'.repeat(Math.max(0, live.l)) + '🖤'.repeat(Math.max(0, (state.lives || 3) - live.l));
+    $('#spLives').textContent = `💥 ${live.c || 0}`;
     $('#spProg').style.width = `${Math.round((live.p || 0) * 100)}%`;
     if (!statusUntil || now > statusUntil) { statusUntil = 0; const s = baseStatus(); if ($('#spStatus').innerHTML !== s) $('#spStatus').innerHTML = s; }
     raf = requestAnimationFrame(loop);

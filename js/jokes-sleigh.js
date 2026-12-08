@@ -15,10 +15,8 @@ function pick(cat, vars = {}) {
 
 const T = {
   tutorial: [
-    '[excited] Señoras y señores: los renos de Papá Noel se han comido todos los polvorones de la cena. Y ahora, claro… [laughs] van propulsados.',
-    'Cada uno de vosotros es un reno pegado al trineo. Mientras pulsáis, vuestro reno se tira un pedo… y empuja el trineo hacia el lado contrario.',
-    'Los de atrás aceleran, los de delante frenan, los de los lados giran. Si todos pulsáis a lo loco, el trineo se va al pino. Coordinaos, que para eso sois familia.',
-    'Mantened pulsado: cuanto más rato, más empuje… y más gases gastáis. Y cuidado, que el trineo resbala y los bordes son cornisas: el que se sale, al vacío. Tres vidas. ¡Probad vuestros gases!',
+    '[excited] Los renos se han comido los polvorones… [laughs] y van propulsados.',
+    'Pulsad y vuestro reno empuja el trineo al lado contrario. Llegad a la meta sin estamparos. ¡Probad vuestros gases!',
   ],
   go: [
     '[excited] ¡Que empiece la traca!',
@@ -40,11 +38,6 @@ const T = {
     '¡{team} por la cornisa! Como la cena de Nochebuena: se fue de las manos.',
     '[shouts] ¡Aaaaah! {team} ha confundido la montaña con un tobogán.',
   ],
-  dead: [
-    '¡{team} sin vidas! Ese trineo ya solo sirve para leña… si alguien baja a buscarlo.',
-    '¡{team} eliminado! Los renos piden la baja por gases.',
-    '{team} ha llegado al {pct}% del camino. El resto, andando.',
-  ],
   done: [
     '[excited] ¡{team} cruza la meta en {time}! ¡Rudolph llora de emoción!',
     '¡{team} en meta! {time}. Y sin un solo pino en la conciencia… o casi.',
@@ -64,7 +57,6 @@ export const voiceTemplates = () => Object.values(T).flat();
 export const sleighTutorial = () => T.tutorial.map(voiced);
 export const sleighGo = () => pick('go');
 export const crashLine = (team, kind, e) => pick(kind === 'edge' ? 'edge' : 'crash', { team, e: E_NAME[e] || 'pino' });
-export const deadLine = (team, pct) => pick('dead', { team, pct });
 export const doneLine = (team, time) => pick('done', { team, time });
 export const sleighFinalLine = (winner, anyDone) => (anyDone ? pick('winner', { team: winner }) : pick('allDead'));
 
