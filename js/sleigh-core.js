@@ -13,6 +13,7 @@ export const CFG = {
   gasDrain: 0.75, // depósito que se gasta por segundo de pedo (lleno = ~1,3 s seguidos)
   gasRegen: 0.3, // recarga por segundo sin pedo
   minPuff: 0.15, // un toque corto cuenta como pedete de 0,15 s
+  kick: 0.12, // al empezar cada pedo, empujón instantáneo equivalente a 0,12 s de empuje (respuesta inmediata)
   maxHold: 2.5, // seguridad: un pedo nunca dura más (por si se pierde el "suelto" en la red)
   r: 1.3, // radio del trineo: el disco de color es exactamente lo que choca
   skew: 12, // grados que cada reno empuja "torcido" (la mitad a cada lado): hace girar el trineo
@@ -139,6 +140,13 @@ export function pushVec(s, r) {
 
 export const pushDir = (a) => ({ x: -Math.cos(rad(a)), y: -Math.sin(rad(a)) });
 export const pushStrength = (nReindeer) => (CFG.thrust * 4) / Math.max(2, nReindeer); // m/s² por reno
+
+// Reloj común (hora del servidor de Firebase; en modo local, la del navegador) para medir la latencia.
+export function serverClock(net) {
+  let off = 0;
+  const unsub = net.mode === 'firebase' ? net.onValue('.info/serverTimeOffset', (v) => { off = Number(v) || 0; }) : null;
+  return { now: () => Date.now() + off, stop: () => unsub?.() };
+}
 
 // Depósito: baja mientras el pedo dura, sube cuando no.
 export function gasTick(gas, dt, on = false) { return clamp(gas + (on ? -CFG.gasDrain : CFG.gasRegen) * dt, 0, 1); }

@@ -6,7 +6,7 @@
 // puntúa. Móviles → rooms/R/sleigh/<turnId>/<pid>/k<n> = { on: 0|1, ms: ms de pedo acumulados }.
 // Monta su propio HTML y CSS para no tocar screen.html más que para el checkbox.
 import { TEAMS, esc, shuffle } from './common.js';
-import { CFG, makeTrack, makeSleigh, assignReindeer, step, applyThrust, pushStrength, pushVec, gasTick, sleighPoints, pilotWish, pushGain, mulberry32, clamp } from './sleigh-core.js';
+import { CFG, serverClock, makeTrack, makeSleigh, assignReindeer, step, applyThrust, pushStrength, pushVec, gasTick, sleighPoints, pilotWish, pushGain, mulberry32, clamp } from './sleigh-core.js';
 import { createFartAudio, toneOf } from './sleigh-audio.js';
 import { sleighTutorial, sleighGo, crashLine, deadLine, doneLine, sleighFinalLine, sleighAwards } from './jokes-sleigh.js';
 
@@ -104,6 +104,7 @@ export async function roundSleigh(ctx) {
     if (r.on) return;
     r.on = true;
     r.onSince = simT;
+    r.pend += CFG.kick; // empujón inicial: el trineo reacciona en cuanto llega el pedo
     if (voices < 8) { voices++; r.voice = audio.fartStart({ tone: r.tone, pan: pan(T.i) }); }
   }
   function stopFart(r) {
@@ -113,12 +114,27 @@ export async function roundSleigh(ctx) {
   }
 
   // ---------- entrada de los móviles ----------
+  // Latencia móvil → pantalla (ms), últimas muestras de cada pulsación recibida
+  const clock = serverClock(net);
+  const lat = [];
+  const seenAt = {};
+  const latStats = () => {
+    if (!lat.length) return null;
+    const a = [...lat].sort((x, y) => x - y);
+    return { med: a[a.length >> 1], p90: a[Math.floor(a.length * 0.9)], n: a.length };
+  };
   const unsub = net.onValue(`${base}/sleigh/${turnId}`, (v) => {
     for (const T of teams) for (const r of T.rd) {
       if (r.bot) continue;
       const x = v?.[r.pid]?.[`k${r.k}`];
       if (!x) continue;
       const ms = Number(x.ms) || 0;
+      const key = `${r.pid}/${r.k}`;
+      if (x.at && seenAt[key] !== x.at) { // mensaje nuevo: cuánto ha tardado
+        seenAt[key] = x.at;
+        const d = clock.now() - x.at;
+        if (d > -500 && d < 5000) { lat.push(Math.max(0, d)); if (lat.length > 60) lat.shift(); }
+      }
       if (x.on) {
         if (!r.on && ms >= r.applied) startFart(T, r);
       } else {
@@ -412,17 +428,32 @@ export async function roundSleigh(ctx) {
     const rot = -th; // en canvas, positivo = horario
     if (s.ghost > 0 && Math.floor(now / 110) % 2) g.globalAlpha = 0.35;
     const R = CFG.r * scale * k;
-    if (s.status === 'ready') { // flechas de enseñanza: hacia dónde empuja cada reno
-      for (const r of T.rd) {
-        const d = pushVec(s, r);
-        g.strokeStyle = T.team.color;
-        g.lineWidth = 3;
-        g.setLineDash([6, 5]);
+    // flechas de empuje: en el calentamiento todas (punteadas); en carrera, la de cada pedo activo (gruesa)
+    for (const r of T.rd) {
+      const active = r.glow > 0.05 && !falling;
+      if (s.status !== 'ready' && !active) continue;
+      const d = pushVec(s, r);
+      const len = scale * (active ? 2.4 + r.glow * 1.6 : 3.6);
+      const ex = cx + d.x * len;
+      const ey = cy - d.y * len;
+      g.strokeStyle = active ? '#fff4dc' : T.team.color;
+      g.lineWidth = active ? Math.max(5, scale * 0.35) : 3;
+      g.lineCap = 'round';
+      g.setLineDash(active ? [] : [6, 5]);
+      g.beginPath();
+      g.moveTo(cx, cy);
+      g.lineTo(ex, ey);
+      g.stroke();
+      g.setLineDash([]);
+      if (active) {
+        const ang = Math.atan2(ey - cy, ex - cx);
+        const hs = Math.max(9, scale * 0.6);
+        g.fillStyle = '#fff4dc';
         g.beginPath();
-        g.moveTo(cx, cy);
-        g.lineTo(cx + d.x * scale * 3.6, cy - d.y * scale * 3.6);
-        g.stroke();
-        g.setLineDash([]);
+        g.moveTo(ex + Math.cos(ang) * hs, ey + Math.sin(ang) * hs);
+        g.lineTo(ex + Math.cos(ang + 2.5) * hs, ey + Math.sin(ang + 2.5) * hs);
+        g.lineTo(ex + Math.cos(ang - 2.5) * hs, ey + Math.sin(ang - 2.5) * hs);
+        g.fill();
       }
     }
     // el disco ES el trineo (lo que choca)
@@ -536,6 +567,17 @@ export async function roundSleigh(ctx) {
       });
     }
     drawHud();
+    const L = latStats();
+    if (L) { // indicador de latencia (esquina inferior derecha)
+      g.font = '800 13px "Bricolage Grotesque", sans-serif';
+      g.textAlign = 'right';
+      g.textBaseline = 'alphabetic';
+      const txt = `📶 ${Math.round(L.med)} ms (p90 ${Math.round(L.p90)})`;
+      g.fillStyle = 'rgba(20,12,12,.7)';
+      g.fillRect(W - g.measureText(txt).width - 18, H - 26, g.measureText(txt).width + 14, 22);
+      g.fillStyle = L.med < 150 ? '#9be36b' : L.med < 300 ? '#ffc93c' : '#ff4d5e';
+      g.fillText(txt, W - 10, H - 10);
+    }
     raf = requestAnimationFrame(render);
   }
 
@@ -660,5 +702,8 @@ export async function roundSleigh(ctx) {
     ro.disconnect();
     teams.forEach((T) => T.rd.forEach(stopFart));
     unsub?.();
+    clock.stop();
+    const L = latStats();
+    if (L) console.log(`[renos] latencia móvil→pantalla: mediana ${Math.round(L.med)} ms, p90 ${Math.round(L.p90)} ms (${L.n} pulsaciones)`);
   }
 }

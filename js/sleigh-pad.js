@@ -4,7 +4,7 @@
 // rooms/R/sleigh/<turnId>/<pid>/k<n> = { on, ms } y escucha rooms/R/sleighLive/t<equipo>.
 // Monta su propio HTML/CSS: play.html no necesita cambios.
 import { TEAMS, esc } from './common.js';
-import { CFG } from './sleigh-core.js';
+import { CFG, serverClock } from './sleigh-core.js';
 import { createFartAudio, toneOf } from './sleigh-audio.js';
 
 let mounted = false;
@@ -113,7 +113,9 @@ function startPad({ state, pid, me, t, list, my, net, base }) {
     return phase === 'sleigh-ready' ? '🧪 Calentamiento: ¡prueba tu pedo! (no cuenta)' : '🛷 ¡Coordinaos! Mira la pantalla';
   };
   const canFart = () => !(live.st === 'dead' || live.st === 'done' || live.st === 'out' || live.f);
-  const send = (i, on) => net.set(`${base}/sleigh/${turnId}/${pid}/k${my[i].k}`, { on: on ? 1 : 0, ms: Math.round(totalMs[i]) });
+  const clock = serverClock(net);
+  // at = hora común del toque: la pantalla mide cuánto tarda en llegar (latencia de red)
+  const send = (i, on) => net.set(`${base}/sleigh/${turnId}/${pid}/k${my[i].k}`, { on: on ? 1 : 0, ms: Math.round(totalMs[i]), at: Math.round(clock.now()) });
 
   function down(i) {
     if (!btnEls[i] || press[i]) return false;
@@ -216,6 +218,7 @@ function startPad({ state, pid, me, t, list, my, net, base }) {
       btns.removeEventListener('touchend', unlock);
       btns.removeEventListener('contextmenu', noMenu);
       unsubLive?.();
+      clock.stop();
       delete window.__lcSleigh;
     },
   };
