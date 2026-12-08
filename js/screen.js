@@ -8,6 +8,7 @@ import { voiceTemplates as musicVoice } from './jokes-music.js';
 import { voiceTemplates as sleighVoice } from './jokes-sleigh.js';
 import { voiceCfg, saveVoiceCfg, premiumReady, voiceProblem, listVoices, voicePending, prewarm, clearVoiceCache, voiceIdle, stopVoice } from './voice.js';
 import { roundDraw } from './round-draw.js';
+import { isValidPhrase } from './draw-words.js';
 import { roundMusic } from './round-music.js';
 import { roundSleigh } from './round-sleigh.js';
 import { initBots } from './bots.js';
@@ -23,7 +24,7 @@ const room = (P.get('room') || roomCode()).toUpperCase();
 const base = `rooms/${room}`;
 
 let settings = { teams: 2, seconds: 10, voice: true, rounds: { quiz: true, draw: true, music: true, sleigh: true }, drawSecs: 60 };
-let customActions = [];
+let customPhrases = [];
 let players = {};
 let questions = [];
 let qSource = '';
@@ -110,10 +111,11 @@ function renderTeams() {
   $('#startBtn').disabled = !((settings.rounds.quiz && questions.length) || settings.rounds.draw || settings.rounds.music || settings.rounds.sleigh);
 }
 
-// Formatos admitidos: [preguntas] o { "preguntas": [...], "acciones": ["comiéndose un kebab", ...] }
+// Formatos admitidos: [preguntas] o { "preguntas": [...], "frases": ["Papá Noel en calzonas", ...] }
+// Las frases de dibujo deben tener exactamente 3 palabras que cuenten (sin artículos ni preposiciones).
 function validQuestions(data) {
   if (data && !Array.isArray(data)) {
-    customActions = Array.isArray(data.acciones) ? data.acciones.filter((a) => typeof a === 'string' && a.trim()) : [];
+    customPhrases = Array.isArray(data.frases) ? data.frases.filter((a) => typeof a === 'string' && isValidPhrase(a)) : [];
     data = data.preguntas || [];
   }
   if (!Array.isArray(data)) throw new Error('El fichero debe ser una lista de preguntas');
@@ -128,7 +130,7 @@ function validQuestions(data) {
 function setQuestions(qs, source) {
   questions = qs;
   qSource = source;
-  $('#qInfo').textContent = `${qs.length} preguntas${customActions.length ? ` + ${customActions.length} dibujos` : ''} · ${source}`;
+  $('#qInfo').textContent = `${qs.length} preguntas${customPhrases.length ? ` + ${customPhrases.length} frases de dibujo` : ''} · ${source}`;
   renderTeams();
 }
 
@@ -280,7 +282,7 @@ async function initLobby() {
 function backToLobby() {
   running = false;
   scores = [0, 0, 0];
-  ['answers', 'draw', 'drawCtl', 'music', 'sleigh', 'sleighLive'].forEach((k) => net.remove(`${base}/${k}`));
+  ['answers', 'draw', 'drawCtl', 'guess', 'music', 'sleigh', 'sleighLive'].forEach((k) => net.remove(`${base}/${k}`));
   show('lobby');
   renderTeams();
   publish({ phase: 'lobby' });
@@ -303,7 +305,7 @@ async function startGame(only = null) {
   document.documentElement.requestFullscreen?.().catch(() => {});
   running = true;
   scores = [0, 0, 0];
-  await Promise.all(['answers', 'draw', 'drawCtl', 'music', 'sleigh', 'sleighLive'].map((k) => net.remove(`${base}/${k}`)));
+  await Promise.all(['answers', 'draw', 'drawCtl', 'guess', 'music', 'sleigh', 'sleighLive'].map((k) => net.remove(`${base}/${k}`)));
 
   for (let r = 0; r < plan.length && running; r++) {
     skipRound = false;
@@ -333,7 +335,7 @@ const drawCtx = {
   setSkip: (fn) => { skipFn = fn; },
   renderMiniScores: (sel) => renderMiniScores(sel),
   showJoke: (sel, jokes) => showJoke(sel, jokes),
-  get actions() { return customActions; },
+  get phrases() { return customPhrases; },
 };
 
 // Cortinilla. big = anuncio "a bombo y platillo" de una ronda nueva; color = turno de equipo.

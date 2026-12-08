@@ -3,6 +3,7 @@ import { createNet } from './net.js';
 import { TEAMS, OPTIONS, fmtMs, esc } from './common.js';
 import { personalLine } from './jokes.js';
 import { COLORS, WIDTHS, fitCanvas, drawStrokes, watchSketch } from './sketch.js';
+import { contentKeys, checkGuess, maskHtml, key, LOCK_MS, FAIL_PENALTY, WORDS_PER_PHRASE } from './draw-words.js';
 import { renderMusicPhase, stopMusicPad } from './music-pad.js';
 import { renderSleighPhase, stopSleighPad } from './sleigh-pad.js';
 
@@ -130,7 +131,7 @@ function createPad(turnId, prompt) {
   let width = WIDTHS[0];
   let curKey = null;
   let timer = null;
-  $('#dpPrompt').innerHTML = `<small>Dibuja a</small>${esc(prompt)}`;
+  $('#dpPrompt').innerHTML = `<small>Dibuja</small>${esc(prompt)}`;
   const paint = () => { fitCanvas(canvas); drawStrokes(canvas, strokes); };
   const tools = $('#dpTools');
   tools.innerHTML = COLORS.map((c, i) => `<button class="dp-color ${i ? '' : 'on'}" data-c="${c}" style="--c:${c}"></button>`).join('')
@@ -176,7 +177,6 @@ function createPad(turnId, prompt) {
   canvas.addEventListener('pointermove', move);
   canvas.addEventListener('pointerup', up);
   canvas.addEventListener('pointercancel', up);
-  $('#dpOk').onclick = () => { net.set(`${base}/drawCtl/${turnId}`, { r: 'ok' }); buzz([40, 40, 40]); };
   $('#dpPass').onclick = () => { if (confirm('¿Seguro que te rindes?')) net.set(`${base}/drawCtl/${turnId}`, { r: 'pass' }); };
   paint();
   window.addEventListener('resize', paint);
@@ -193,16 +193,78 @@ function createPad(turnId, prompt) {
   };
 }
 
+// Pistas tal como llegan de Firebase (arrays u objetos) → [[palabra, letra], …]
+const hintsOf = (st) => Object.values(st.hints || {}).map((h) => [Number(h[0]), Number(h[1])]);
+
 function renderWatch(rival) {
   view('vWatch');
-  $('#wTitle').textContent = rival ? '🤫 Ni una palabra' : '¡Adivina! ¡Gritad!';
+  $('#vWatch').classList.toggle('rival', rival);
+  $('#wTitle').textContent = rival ? '🤫 Ni una palabra' : '✍️ ¡Escribe qué es!';
   $('#wSub').innerHTML = rival
-    ? `${esc(state.drawerName)} tiene que dibujar a <b>${esc(state.prompt)}</b>`
-    : `Dibuja <b>${esc(state.drawerName)}</b>`;
+    ? `${esc(state.drawerName)} tiene que dibujar <b>${esc(state.prompt)}</b>`
+    : `Dibuja <b>${esc(state.drawerName)}</b> · ${WORDS_PER_PHRASE} palabras, sin tildes ni artículos`;
+  if (!rival) renderGuess();
   if (watcher?.turnId === state.turnId) return;
   stopDraw();
   watcher = watchSketch(net, `${base}/draw/${state.turnId}/s`, $('#wCanvas'));
   watcher.turnId = state.turnId;
+}
+
+// ---------- adivinar (compañeros del dibujante) ----------
+// La comprobación se hace aquí (reloj local, como en las preguntas); la pantalla solo suma.
+let guess = null;
+
+function renderGuess() {
+  if (guess?.turnId !== state.turnId) {
+    const keys = contentKeys(state.prompt);
+    guess = { turnId: state.turnId, keys, found: keys.map(() => false), fails: 0, ms: null, t0: performance.now(), lock: 0 };
+    $('#wIn').value = '';
+    $('#wIn').readOnly = false;
+    $('#wFb').textContent = '';
+    $('#wFb').className = 'guess-fb';
+    $('#wForm').onsubmit = (e) => { e.preventDefault(); submitGuess(); };
+  }
+  $('#wMask').innerHTML = maskHtml(state.prompt, { hints: hintsOf(state), found: guess.found });
+  $('#wForm').hidden = guess.ms != null;
+}
+
+function feedback(text, cls) {
+  $('#wFb').textContent = text;
+  $('#wFb').className = `guess-fb ${cls}`;
+  gsap.fromTo('#wFb', { scale: 0.6, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.3, ease: 'back.out(2)' });
+}
+
+function submitGuess() {
+  if (!guess || state?.phase !== 'draw' || guess.turnId !== state.turnId || guess.ms != null) return;
+  const now = performance.now();
+  if (now < guess.lock) return;
+  const txt = $('#wIn').value;
+  if (!key(txt)) return;
+  const got = checkGuess(txt, guess.keys, guess.found);
+  $('#wIn').value = '';
+  if (got.length) {
+    got.forEach((j) => { guess.found[j] = true; });
+    if (guess.found.every(Boolean)) {
+      guess.ms = Math.round(now - guess.t0);
+      feedback(`🎉 ¡Acertado en ${fmtMs(guess.ms)}!`, 'ok');
+      buzz([40, 40, 40]);
+    } else {
+      const left = guess.found.filter((f) => !f).length;
+      feedback(`✅ ¡Bien! Te falta${left > 1 ? 'n' : ''} ${left}`, 'ok');
+      buzz(40);
+    }
+  } else {
+    guess.fails++;
+    guess.lock = now + LOCK_MS;
+    feedback(`❌ Nada de nada (−${FAIL_PENALTY}). Bloqueado ${LOCK_MS / 1000} s`, 'ko');
+    buzz(300);
+    $('#wIn').readOnly = true; // readOnly y no disabled: así no se cierra el teclado
+    $('#vWatch').classList.add('locked');
+    setTimeout(() => { $('#wIn').readOnly = false; $('#vWatch').classList.remove('locked'); }, LOCK_MS);
+  }
+  net.set(`${base}/guess/${guess.turnId}/${pid}`, { found: guess.found, fails: guess.fails, ...(guess.ms != null ? { ms: guess.ms } : {}) });
+  renderGuess();
+  if (guess.ms == null) $('#wIn').focus();
 }
 
 function renderDrawPhase(team) {
@@ -210,24 +272,33 @@ function renderDrawPhase(team) {
   const mine = state.team === me.team;
   const t = TEAMS[state.team] || team;
   switch (state.phase) {
-    case 'draw-team':
-      return msg(t.emoji, `Turno de ${t.name}`, mine ? '¡Os toca dibujar y adivinar!' : 'Os toca mirar… y sufrir 😈');
     case 'draw-ready':
-      if (isDrawer) return msg('✏️', '¡Te toca dibujar!', `Dibuja a <b>${esc(state.prompt)}</b><br><small>Sin letras ni números. Empiezas en nada…</small>`);
-      if (mine) return msg('👀', '¡Prepárate!', `Dibuja <b>${esc(state.drawerName)}</b>.<br>Gritad todo lo que se os ocurra.`);
-      return msg('🤫', `Dibuja ${state.drawerName}`, `Tiene que dibujar a <b>${esc(state.prompt)}</b><br>Ni una palabra.`);
+      if (isDrawer) return msg('✏️', '¡Te toca dibujar!', `Dibuja <b>${esc(state.prompt)}</b><br><small>Sin letras ni números. Tus compañeros lo escriben en el móvil.</small>`);
+      if (mine) return msg('✍️', '¡Prepárate!', `Dibuja <b>${esc(state.drawerName)}</b>.<br>Escribe la frase en cuanto la pilles: cada fallo resta.<span class="mask small">${maskHtml(state.prompt)}</span>`);
+      return msg('🤫', `Dibuja ${state.drawerName} (${t.name})`, `Tiene que dibujar <b>${esc(state.prompt)}</b><br>Ni una palabra.`);
     case 'draw':
       return isDrawer ? renderPad() : renderWatch(!mine);
     case 'draw-result': {
-      const title = state.ok ? `¡Acertado! +${state.pts}` : state.r === 'pass' ? 'Se ha rendido' : '¡Tiempo!';
-      return msg(state.ok ? '✅' : '❌', title, `Era: <b>${esc(state.prompt)}</b>${state.ok ? `<br>${fmtMs(state.ms)}` : ''}${jokeHtml(state.joke)}`);
-    }
-    case 'draw-summary': {
-      const items = Object.values(state.items || {});
-      const rows = items.map((it, k) => `<span class="sum-row ${k === state.culprit ? 'culprit' : ''}" style="--c:${t.color}"><b>${k === state.culprit ? '🚨 ' : ''}${esc(it.drawerName)}</b> · ${esc(it.prompt)}<br>${it.ok ? `✅ ${fmtMs(it.ms)}` : it.r === 'pass' ? '🏳️ Se rindió' : '⏰ Tiempo'} · <b>+${it.pts}</b></span>`).join('');
+      const rows = Object.values(state.rows || {});
+      const r = rows.find((x) => x.id === pid);
+      const okN = rows.filter((x) => x.ok).length;
+      const list = `<span class="sum-list">${rows.map((x) => `<span class="sum-row ${x.ok ? '' : 'culprit'}" style="--c:${t.color}"><b>${esc(x.n)}</b> · ${x.ok ? `✅ ${fmtMs(x.ms)}` : `${x.words}/${WORDS_PER_PHRASE}`}${x.fails ? ` · ❌×${x.fails}` : ''} · <b>${x.pts >= 0 ? '+' : ''}${x.pts}</b></span>`).join('')}</span>`;
       const jokes = Object.values(state.jokes || {}).map(jokeHtml).join('');
-      const guilty = state.culpritId === pid;
-      return msg(guilty ? '🚨' : t.emoji, guilty ? '¡Eres el culpable!' : `${t.name}: ${state.total} puntos`, `${guilty ? `${esc(t.name)}: ${state.total} puntos<br>` : ''}<span class="sum-list">${rows}</span>${jokes}`);
+      const was = `Era: <b>${esc(state.prompt)}</b>`;
+      if (r) return msg(r.ok ? '✅' : '❌', r.ok ? `¡Acertado! ${r.pts >= 0 ? '+' : ''}${r.pts}` : `¡Nooo! ${r.pts}`, `${was}${list}${jokes}`);
+      if (isDrawer) return msg(okN ? '🎨' : '🙈', okN ? `Te han entendido ${okN} · +${state.bonus}` : 'Nadie te ha entendido', `${was}${list}${jokes}`);
+      return msg(t.emoji, `${t.name}: ${state.total >= 0 ? '+' : ''}${state.total}`, `${was}${list}${jokes}`);
+    }
+    case 'draw-rank': {
+      const ranking = Object.values(state.ranking || {});
+      const pos = ranking.findIndex((x) => x.id === pid) + 1;
+      const r = ranking[pos - 1];
+      const half = ranking.length >= 6 ? 3 : Math.ceil(ranking.length / 2);
+      const paquete = pos > half && pos > ranking.length - 3;
+      const rows = ranking.map((x, k) => `<span class="sum-row ${x.id === pid ? 'me' : ''}" style="--c:${TEAMS[x.t]?.color || '#999'}"><b>${k + 1}º ${esc(x.n)}</b> · ${x.ok} ✅ · ${x.fails} ❌ · <b>${x.pts}</b></span>`).join('');
+      const jokes = Object.values(state.jokes || {}).map(jokeHtml).join('');
+      if (!r) return msg('✏️', 'Clasificación del dibujo', `<span class="sum-list">${rows}</span>${jokes}`);
+      return msg(pos === 1 ? '🏆' : paquete ? '📦' : '✏️', pos === 1 ? '¡El mejor dibujando!' : paquete ? `${pos}º… ¡paquete!` : `Has quedado ${pos}º`, `<span class="sum-list">${rows}</span>${jokes}`);
     }
     default:
       return null;

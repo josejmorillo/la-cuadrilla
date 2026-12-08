@@ -85,18 +85,21 @@
           <h2 class="draw-who" id="drawWho"></h2>
           <div class="draw-timer" id="drawTimer"></div>
           <div class="fuse on draw-fuse"><div class="fuse-bar" id="drawBar"><span class="spark">✸</span></div></div>
-          <p class="draw-hint">¡Su equipo grita!<br>Los rivales saben la respuesta 🤫</p>
-          <p class="draw-prompt" id="drawPrompt"></p>
-          <p class="draw-keys">A = acertado · P = pasar · N = siguiente ronda</p>
+          <div class="mask" id="drawMask"></div>
+          <ul class="guessers" id="drawGuessers"></ul>
+          <p class="draw-keys">P = se rinde · N = siguiente ronda</p>
         </aside>
       </div>
       <div class="joke" id="drawJoke"></div>
     </section>
 
-    <section id="drawSummary" class="view">
-      <div class="sum-head"><h2 class="sum-title" id="sumTitle"></h2><div class="sum-total"><span id="sumTotal">0</span><small>puntos</small></div></div>
-      <div class="gallery" id="sumGallery"></div>
-      <div class="joke" id="sumJoke"></div>
+    <section id="drawRank" class="view">
+      <h2 class="rank-title">✏️ Clasificación del dibujo</h2>
+      <div class="rank-cols">
+        <div class="rank-col best"><h3>🏆 Los mejores</h3><ol id="rankBest"></ol></div>
+        <div class="rank-col worst"><h3>📦 Los paquetes</h3><ol id="rankWorst"></ol></div>
+      </div>
+      <div class="joke" id="rankJoke"></div>
     </section>
 
     <section id="music" class="view">

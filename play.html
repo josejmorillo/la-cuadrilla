@@ -46,12 +46,18 @@
     <div class="dp-prompt" id="dpPrompt"></div>
     <canvas class="dp-canvas" id="dpCanvas"></canvas>
     <div class="dp-tools" id="dpTools"></div>
-    <div class="dp-actions"><button class="dp-ok" id="dpOk">✅ ¡Acertado!</button><button class="dp-pass" id="dpPass">🏳️ Pasar</button></div>
+    <div class="dp-actions solo"><button class="dp-pass" id="dpPass">🏳️ Me rindo</button></div>
   </section>
 
   <section id="vWatch" class="pv draw-v">
     <h2 class="watch-title" id="wTitle"></h2>
     <p class="watch-sub" id="wSub"></p>
+    <div class="mask small" id="wMask"></div>
+    <form class="guess-form" id="wForm" autocomplete="off">
+      <input id="wIn" type="text" inputmode="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Escribe lo que ves…" enterkeyhint="send">
+      <button type="submit">➤</button>
+    </form>
+    <p class="guess-fb" id="wFb"></p>
     <canvas class="dp-canvas" id="wCanvas"></canvas>
   </section>
 

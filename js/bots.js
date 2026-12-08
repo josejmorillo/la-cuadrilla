@@ -1,7 +1,10 @@
 // Jugadores simulados para probar sin gente: se unen como jugadores normales (bot: true) y la pantalla
-// los maneja escuchando el estado. Responden preguntas al azar y, si les toca dibujar, garabatean y
-// pulsan "Acertado" / "Pasar" (o dejan que se acabe el tiempo). Se mezclan con móviles reales.
+// los maneja escuchando el estado. Responden preguntas al azar; si les toca dibujar, garabatean (y alguno
+// se rinde); si dibuja un compañero, "escriben" la frase: palabras sueltas, algún fallo y a veces nada.
+// Se mezclan con móviles reales.
 const NAMES = ['Paco', 'Loli', 'Manolo', 'Charo', 'Toño', 'Puri', 'Fermín', 'Encarna', 'Rufino', 'Maripili'];
+import { WORDS_PER_PHRASE } from './draw-words.js';
+
 const INK = ['#1a1a1a', '#e63946', '#1d70d6', '#2a9d55'];
 const rnd = (a, b) => a + Math.random() * (b - a);
 
@@ -20,6 +23,7 @@ export function initBots({ net, base, getPlayers, getSettings, fast = false }) {
     timers.clear();
     if (s.phase === 'answer') answer(s);
     if (s.phase === 'draw' && isBot(s.drawer)) draw(s);
+    if (s.phase === 'draw') guess(s);
   });
 
   function answer(s) {
@@ -34,10 +38,6 @@ export function initBots({ net, base, getPlayers, getSettings, fast = false }) {
 
   function draw(s) {
     const limit = s.limitMs || 60000;
-    const roll = Math.random();
-    // en tests (?fast) nunca agotan el tiempo, para que la partida sea corta
-    const r = roll < 0.65 ? 'ok' : roll < 0.8 || fast ? 'pass' : 'timeout';
-    const end = r === 'timeout' ? limit : rnd(fast ? 0.08 : 0.25, fast ? 0.2 : 0.8) * limit;
     const path = `${base}/draw/${s.turnId}/s`;
     let n = 0;
     const doodle = () => {
@@ -53,7 +53,32 @@ export function initBots({ net, base, getPlayers, getSettings, fast = false }) {
       if (n < 25) later(fast ? 250 : 900, doodle);
     };
     later(300, doodle);
-    if (r !== 'timeout') later(end, () => net.set(`${base}/drawCtl/${s.turnId}`, { r }));
+    // alguno se rinde (en tests no, para que la partida sea previsible)
+    if (!fast && Math.random() < 0.1) later(rnd(0.3, 0.7) * limit, () => net.set(`${base}/drawCtl/${s.turnId}`, { r: 'pass' }));
+  }
+
+  // Compañeros bot del dibujante: van acertando palabras, fallan alguna vez y no siempre terminan.
+  function guess(s) {
+    const limit = s.limitMs || 60000;
+    for (const id of Object.values(s.guessers || {})) {
+      if (!isBot(id)) continue;
+      const solves = fast || Math.random() < 0.8;
+      const words = solves ? WORDS_PER_PHRASE : Math.floor(rnd(0, WORDS_PER_PHRASE));
+      const end = rnd(fast ? 0.1 : 0.2, fast ? 0.45 : 0.9) * limit;
+      const events = [];
+      for (let w = 1; w <= words; w++) events.push({ at: (end * w) / words, word: true });
+      const nFails = Math.random() < 0.4 ? Math.ceil(rnd(0, fast ? 1 : 4)) : 0;
+      for (let f = 0; f < nFails; f++) events.push({ at: rnd(0.05, 1) * end, word: false });
+      events.sort((a, b) => a.at - b.at);
+      const st = { found: Array(WORDS_PER_PHRASE).fill(false), fails: 0 };
+      for (const ev of events) {
+        later(ev.at, () => {
+          if (ev.word) st.found[st.found.indexOf(false)] = true; else st.fails++;
+          const done = st.found.every(Boolean);
+          net.set(`${base}/guess/${s.turnId}/${id}`, { found: [...st.found], fails: st.fails, ...(done ? { ms: Math.round(ev.at) } : {}) });
+        });
+      }
+    }
   }
 
   return {

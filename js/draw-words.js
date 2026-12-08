@@ -1,0 +1,84 @@
+// Frases de la ronda de dibujo y validación de respuestas (estilo ahorcado).
+// Cada frase tiene EXACTAMENTE 3 palabras que cuentan; artículos, preposiciones y conjunciones
+// se muestran tal cual y no hay que escribirlas. Se ignoran mayúsculas, tildes y signos.
+
+export const STOP = new Set(['el', 'la', 'los', 'las', 'lo', 'un', 'una', 'unos', 'unas', 'de', 'del', 'al', 'a',
+  'en', 'con', 'y', 'e', 'o', 'u', 'por', 'para', 'sin', 'sobre', 'su', 'sus']);
+
+export const WORDS_PER_PHRASE = 3;
+
+export const DRAW_PHRASES = [
+  'Papá Noel en calzonas', 'Un reno comiendo salchichas', 'Reno volando borracho', 'Cuñado dormido roncando',
+  'Abuela bailando reguetón', 'Muñeco de nieve derritiéndose', 'Pavo huyendo asustado', 'Turrón con piernas corriendo',
+  'Pastor del belén dormido', 'Rey Mago en patinete', 'Camello con gafas de sol', 'Árbol de Navidad torcido',
+  'Elfo levantando pesas', 'Papá Noel en la chimenea', 'Cuñado comiendo uvas', 'Pingüino con bufanda roja',
+  'Gato tirando el árbol', 'Perro con cuernos de reno', 'Ángel tocando trompeta', 'Regalo con bomba dentro',
+  'Calcetín lleno de carbón', 'Abuelo dormido en el sofá', 'Jefe bailando conga', 'Esquiador cayendo por la montaña',
+  'Bola de nieve gigante', 'Trineo con motor cohete', 'Langostino bailando sevillanas', 'Estrella fugaz cayendo',
+  'Papá Noel en bikini', 'Reno con nariz roja', 'Cordero asado sonriendo', 'Vaca cantando villancicos',
+  'Copa de cava rota', 'Abuela ganando lotería', 'Niño tocando zambomba', 'Fantasma comiendo turrón',
+  'Mazapán haciendo yoga', 'Pavo tomando el sol', 'Dinosaurio con gorro navideño', 'Robot repartiendo regalos',
+  'Burro tirando trineo', 'Elfo enfadado gritando', 'Chimenea echando humo',
+];
+
+// minúsculas, sin tildes ni signos ("Papá" → "papa", "muñeco" → "muneco")
+export const key = (w) => String(w ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
+
+// "Papá Noel en calzonas" → [{ w:'Papá', k:'papa', stop:false, i:0 }, …, { w:'en', stop:true }, …]
+// i = índice entre las palabras que cuentan.
+export function parsePhrase(text) {
+  let i = 0;
+  return String(text).trim().split(/\s+/).filter((w) => key(w)).map((w) => {
+    const k = key(w);
+    const stop = STOP.has(k);
+    return stop ? { w, k, stop } : { w: w.replace(/[^\p{L}\p{N}]/gu, ''), k, stop, i: i++ };
+  });
+}
+
+export const contentKeys = (text) => parsePhrase(text).filter((t) => !t.stop).map((t) => t.k);
+export const isValidPhrase = (text) => contentKeys(text).length === WORDS_PER_PHRASE;
+
+// Compara un intento con las palabras que faltan. Devuelve los índices nuevos acertados.
+// El orden no importa; las palabras de unión que escriban se ignoran.
+export function checkGuess(guess, keys, found = []) {
+  const got = new Set();
+  for (const k of String(guess).split(/\s+/).map(key).filter((x) => x && !STOP.has(x))) {
+    const idx = keys.findIndex((t, j) => t === k && !found[j] && !got.has(j));
+    if (idx >= 0) got.add(idx);
+  }
+  return [...got];
+}
+
+// Puntos de un acertante: 1000 al instante, 300 al límite. Cada fallo resta.
+export const guessPoints = (ms, limitMs) => Math.round(300 + 700 * Math.max(0, 1 - ms / limitMs));
+export const FAIL_PENALTY = 100;
+export const DRAWER_BONUS = 100; // por cada compañero que acierta su dibujo
+export const LOCK_MS = 2000; // bloqueo tras un fallo
+
+// Pistas: posiciones [palabra, letra] que se van revelando con el tiempo (al 50 % y al 75 %).
+export const HINT_AT = [0.5, 0.75];
+export function pickHint(text, hints = []) {
+  const taken = new Set(hints.map(([w, c]) => `${w}.${c}`));
+  const free = [];
+  parsePhrase(text).filter((t) => !t.stop).forEach((t) => {
+    // como mucho deja una letra sin revelar por palabra
+    const inWord = hints.filter(([w]) => w === t.i).length;
+    if (inWord >= [...t.w].length - 1) return;
+    [...t.w].forEach((_, c) => { if (!taken.has(`${t.i}.${c}`)) free.push([t.i, c]); });
+  });
+  return free.length ? free[Math.floor(Math.random() * free.length)] : null;
+}
+
+// HTML del "ahorcado": huecos por letra, pistas reveladas y palabras ya acertadas (solo en el móvil).
+export function maskHtml(text, { hints = [], found = [], reveal = false } = {}) {
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  return parsePhrase(text).map((t) => {
+    if (t.stop) return `<span class="mw stop">${esc(t.w.toLowerCase())}</span>`;
+    const open = reveal || found[t.i];
+    const letters = [...t.w].map((ch, c) => {
+      const show = open || hints.some(([w, cc]) => w === t.i && cc === c);
+      return `<i class="${show ? 'on' : ''}">${show ? esc(ch.toUpperCase()) : ''}</i>`;
+    }).join('');
+    return `<span class="mw ${found[t.i] ? 'ok' : ''}">${letters}</span>`;
+  }).join('');
+}

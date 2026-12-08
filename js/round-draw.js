@@ -1,188 +1,198 @@
-// Ronda de dibujo. Los equipos juegan por turnos; cada miembro dibuja UNA frase secreta
-// ("Dibuja a Elena comiéndose un kebab") y su equipo grita hasta acertar. Puntúa la rapidez.
-// Al acabar cada equipo: resumen con los dibujos, los puntos de cada uno y el "culpable".
+// Ronda de dibujo (estilo ahorcado). Turnos alternos entre equipos: A1, B1, A2, B2…
+// El dibujante recibe una frase de 3 palabras ("Papá Noel en calzonas"); sus compañeros ven los huecos
+// (____ ____ en ________) y la escriben en el móvil. Cada palabra acertada se queda fijada en su móvil.
+// Puntúa cada compañero que acierta (más cuanto antes); cada intento fallido resta. Al final, clasificación
+// individual: los mejores y los paquetes.
 import { TEAMS, esc, fmtMs } from './common.js';
-import { COLORS, fitCanvas, drawStrokes, watchSketch } from './sketch.js';
-import { drawResultJoke, drawSummaryJoke, culpritJoke } from './jokes.js';
+import { fitCanvas, drawStrokes, watchSketch } from './sketch.js';
+import { turnJokes, rankJokes } from './jokes.js';
+import { DRAW_PHRASES, isValidPhrase, guessPoints, FAIL_PENALTY, DRAWER_BONUS, HINT_AT, pickHint, maskHtml, WORDS_PER_PHRASE } from './draw-words.js';
 
-export const DRAW_ACTIONS = [
-  'comiéndose un kebab', 'haciendo yoga', 'huyendo de Hacienda', 'montando en camello', 'de reguetonero',
-  'en bañador en la nieve', 'montando un mueble de IKEA', 'con resaca el 1 de enero', 'de torero',
-  'cantando en un karaoke', 'durmiendo la siesta en el sofá', 'comiéndose las uvas con prisa', 'paseando a un cocodrilo',
-  'de Rey Mago en una cabalgata', 'surfeando una ola gigante', 'pescando un tiburón', 'bailando en la cena de empresa',
-  'atrapado en un ascensor', 'de superhéroe con barriga', 'pidiendo la cuenta… y escapando sin pagar',
-  'ordeñando una vaca', 'en una boda llorando a moco tendido', 'abriendo el regalo del amigo invisible y fingiendo ilusión',
-  'conduciendo un tractor', 'de astronauta en la Luna', 'peleándose con una gaviota por un bocadillo',
-];
-const FALLBACK_PEOPLE = ['tu cuñado', 'Papá Noel', 'el presentador', 'un señor de Cuenca'];
+// Orden alterno. Los equipos más pequeños repiten dibujante (desde el primero) para que todos dibujen
+// las mismas veces. Un equipo de 1 no juega: no tendría quien adivine.
+export function turnOrder(teamMembers) {
+  const playing = teamMembers.map((m, ti) => ({ m, ti })).filter((x) => x.m.length >= 2);
+  const rounds = Math.max(0, ...playing.map((x) => x.m.length));
+  const out = [];
+  for (let n = 0; n < rounds; n++) for (const { m, ti } of playing) out.push({ ti, n, drawer: m[n % m.length] });
+  return out;
+}
 
-export const drawPoints = (ms, limitMs) => Math.round(300 + 700 * Math.max(0, 1 - ms / limitMs));
+// Resultado de cada adivinador. guesses[id] = { found: [bool×3], fails, ms } (escrito por su móvil).
+export function scoreTurn(guesses, guessers, limitMs) {
+  return guessers.map(([id, p]) => {
+    const g = guesses?.[id] || {};
+    const words = Array.from({ length: WORDS_PER_PHRASE }, (_, j) => !!g.found?.[j]).filter(Boolean).length;
+    const ok = words === WORDS_PER_PHRASE && g.ms != null && g.ms <= limitMs + 500;
+    const ms = ok ? Math.min(g.ms, limitMs) : null;
+    const fails = g.fails || 0;
+    return { id, n: p.name, ok, ms, words, fails, pts: (ok ? guessPoints(ms, limitMs) : 0) - fails * FAIL_PENALTY };
+  });
+}
 
-// El peor dibujo del equipo: rendirse (antes = peor) > agotar el tiempo > acertar el más lento.
-export function pickCulprit(items) {
-  const bad = (it) => (it.r === 'pass' ? 0 : it.ok ? 2 : 1);
-  return items.map((it, k) => k).sort((a, b) => {
-    const A = items[a]; const B = items[b];
-    return bad(A) - bad(B) || (A.r === 'pass' ? A.ms - B.ms : B.ms - A.ms) || Math.random() - 0.5;
-  })[0];
+// Orden de la clasificación: puntos, menos fallos, más rápido de media.
+export function rankPlayers(stats) {
+  const avg = (s) => (s.ms.length ? s.ms.reduce((a, b) => a + b, 0) / s.ms.length : Infinity);
+  return Object.entries(stats).map(([id, s]) => ({ id, ...s, avg: avg(s) }))
+    .sort((a, b) => b.pts - a.pts || a.fails - b.fails || a.avg - b.avg);
 }
 
 export async function roundDraw(ctx) {
-  const { net, base, publish, settings, $, show, wait, sleep, speak, sfx, intro, activePlayers, addScore, isRunning } = ctx;
+  const { net, base, publish, settings, $, show, wait, sleep, speak, sfx, activePlayers, addScore, isRunning } = ctx;
   const gsap = window.gsap;
   const limitMs = Math.round(settings.drawSecs * 1000 * (ctx.FAST < 1 ? 0.3 : 1));
-  const actionsPool = [...(ctx.actions?.length ? ctx.actions : DRAW_ACTIONS)];
-  const usedActions = new Set();
-  const usedPeople = [];
-
-  const pickAction = () => {
-    let free = actionsPool.filter((a) => !usedActions.has(a));
-    if (!free.length) { usedActions.clear(); free = actionsPool; }
-    const a = free[Math.floor(Math.random() * free.length)];
-    usedActions.add(a);
-    return a;
-  };
-  const pickPerson = (drawerId) => {
-    const names = activePlayers().filter(([id]) => id !== drawerId).map(([, p]) => p.name);
-    const pool = names.length ? names : FALLBACK_PEOPLE;
-    // el menos usado hasta ahora, al azar entre empatados
-    const uses = (n) => usedPeople.filter((x) => x === n).length;
-    const min = Math.min(...pool.map(uses));
-    const cands = pool.filter((n) => uses(n) === min);
-    const person = cands[Math.floor(Math.random() * cands.length)];
-    usedPeople.push(person);
-    return person;
+  const custom = (ctx.phrases || []).filter(isValidPhrase);
+  const pool = custom.length ? custom : DRAW_PHRASES;
+  const used = new Set();
+  const pickPhrase = () => {
+    let free = pool.filter((x) => !used.has(x));
+    if (!free.length) { used.clear(); free = pool; }
+    const x = free[Math.floor(Math.random() * free.length)];
+    used.add(x);
+    return x;
   };
 
-  for (let ti = 0; ti < settings.teams && isRunning(); ti++) {
-    const members = activePlayers().filter(([, p]) => p.team === ti).sort((a, b) => (a[1].joinedAt || 0) - (b[1].joinedAt || 0));
-    if (!members.length) continue;
+  const teamMembers = TEAMS.slice(0, settings.teams).map((_, ti) => activePlayers()
+    .filter(([, p]) => p.team === ti).sort((a, b) => (a[1].joinedAt || 0) - (b[1].joinedAt || 0)));
+  const order = turnOrder(teamMembers);
+  // Equipos con distinto nº de adivinadores: el total del equipo se escala al equipo más grande.
+  const maxGuessers = Math.max(1, ...teamMembers.map((m) => m.length - 1));
+  const stats = {};
+  const stat = (id, p) => (stats[id] ||= { n: p.name, t: p.team, ok: 0, fails: 0, ms: [], pts: 0 });
+  teamMembers.flat().forEach(([id, p]) => stat(id, p));
+
+  for (let k = 0; k < order.length && isRunning(); k++) {
+    const { ti, drawer: [drawerId, drawer] } = order[k];
     const team = TEAMS[ti];
-    publish({ phase: 'draw-team', team: ti });
-    await intro('TURNO DE', team.name.toUpperCase(), { color: team.color });
+    const guessers = teamMembers[ti].filter(([id]) => id !== drawerId);
+    const prompt = pickPhrase();
+    const turnId = `d${Date.now().toString(36)}${k}`;
+    const common = { team: ti, turn: k + 1, turns: order.length, drawer: drawerId, drawerName: drawer.name, prompt, turnId, limitMs, guessers: guessers.map(([id]) => id) };
 
-    const items = [];
-    const per = members.length; // un dibujo por miembro
-    for (let n = 0; n < per && isRunning(); n++) {
-      const [drawerId, drawer] = members[n];
-      const person = pickPerson(drawerId);
-      const action = pickAction();
-      const prompt = `${person} ${action}`;
-      const turnId = `d${Date.now().toString(36)}${ti}${n}`;
-      const common = { team: ti, turn: n + 1, turns: per, drawer: drawerId, drawerName: drawer.name, prompt, person, turnId, limitMs };
-
-      // preparación: el dibujante lee su frase en el móvil
-      show('draw');
-      ctx.renderMiniScores('#drawScores');
-      $('#drawTeam').innerHTML = `<span class="chip" style="--c:${team.color}">${team.emoji} ${esc(team.name)}</span> <span class="turn-n">Dibujo ${n + 1} / ${per}</span>`;
-      $('#drawWho').textContent = drawer.name;
-      $('#drawStamp').className = 'stamp';
-      $('#drawStamp').innerHTML = '';
-      $('#drawPrompt').textContent = '';
-      $('#drawJoke').innerHTML = '';
-      $('#drawTimer').textContent = Math.round(limitMs / 1000);
-      gsap.set('#drawBar', { width: '100%' });
-      const canvas = $('#drawCanvas');
-      fitCanvas(canvas);
-      drawStrokes(canvas, {});
-      publish({ phase: 'draw-ready', ...common });
-      speak(`Dibuja ${drawer.name}. ¡${team.name}, atentos!`);
-      gsap.from('#drawWho', { scale: 0, rotation: -10, duration: 0.6, ease: 'back.out(2)' });
-      for (let s = 4; s > 0; s--) {
-        $('#drawTimer').textContent = `${s}…`;
-        sfx.tick();
-        await sleep(1000);
-      }
-
-      // dibujo en directo
-      const startedAt = Date.now();
-      publish({ phase: 'draw', ...common, startedAt });
-      sfx.go();
-      const res = await drawTurn(ctx, turnId, limitMs, canvas);
-      const ok = res.r === 'ok';
-      const pts = ok ? drawPoints(res.ms, limitMs) : 0;
-      const item = { drawerId, drawerName: drawer.name, prompt, person, ok, r: res.r, ms: Math.round(res.ms), pts, strokes: res.strokes };
-      const joke = drawResultJoke(item, team.name, limitMs);
-      items.push(item);
-
-      // resultado
-      publish({ phase: 'draw-result', ...common, ok, r: res.r, ms: item.ms, pts, joke });
-      const stamp = $('#drawStamp');
-      stamp.className = `stamp on ${ok ? 'ok' : 'ko'}`;
-      stamp.innerHTML = ok ? `¡ACERTADO!<small>${fmtMs(item.ms)} · +${pts}</small>` : res.r === 'pass' ? '¡SE RINDE!' : '¡TIEMPO!';
-      $('#drawPrompt').innerHTML = `Era: <b>${esc(prompt)}</b>`;
-      gsap.fromTo(stamp, { scale: 3, rotation: -25, opacity: 0 }, { scale: 1, rotation: -8, opacity: 1, duration: 0.5, ease: 'back.out(1.8)' });
-      gsap.from('#drawPrompt', { y: 40, opacity: 0, duration: 0.4, delay: 0.3 });
-      if (ok) { sfx.correct(); window.confetti?.({ particleCount: 70, spread: 70, origin: { x: 0.35, y: 0.6 } }); } else sfx.wrong();
-      await sleep(900);
-      ctx.showJoke('#drawJoke', [joke]);
-      await wait(6500);
+    // preparación: el dibujante lee su frase en el móvil
+    show('draw');
+    ctx.renderMiniScores('#drawScores');
+    $('#drawTeam').innerHTML = `<span class="chip" style="--c:${team.color}">${team.emoji} ${esc(team.name)}</span> <span class="turn-n">Dibujo ${k + 1} / ${order.length}</span>`;
+    $('#drawWho').textContent = drawer.name;
+    $('#drawWho').style.color = team.color;
+    $('#drawStamp').className = 'stamp';
+    $('#drawStamp').innerHTML = '';
+    $('#drawMask').innerHTML = maskHtml(prompt);
+    $('#drawMask').classList.remove('reveal');
+    $('#drawGuessers').innerHTML = guesserRows(guessers, {}, limitMs);
+    $('#drawJoke').innerHTML = '';
+    $('#drawTimer').textContent = Math.round(limitMs / 1000);
+    gsap.set('#drawBar', { width: '100%' });
+    const canvas = $('#drawCanvas');
+    fitCanvas(canvas);
+    drawStrokes(canvas, {});
+    publish({ phase: 'draw-ready', ...common });
+    speak(`Dibuja ${drawer.name}, de ${team.name}.`);
+    gsap.from('#drawWho', { scale: 0, rotation: -10, duration: 0.6, ease: 'back.out(2)' });
+    gsap.from('#drawMask .mw', { y: -40, opacity: 0, stagger: 0.08, duration: 0.4 });
+    for (let s = 4; s > 0; s--) {
+      $('#drawTimer').textContent = `${s}…`;
+      sfx.tick();
+      await sleep(1000);
     }
 
-    // resumen del equipo: dibujos, puntos de cada uno y el culpable
-    if (!items.length) continue;
-    // Equipos de distinto tamaño: media por dibujo × tamaño del equipo más grande.
-    // Con equipos parejos es exactamente la suma de los dibujos.
-    const sum = items.reduce((a, it) => a + it.pts, 0);
-    const maxSize = Math.max(...TEAMS.slice(0, settings.teams).map((_, k) => activePlayers().filter(([, p]) => p.team === k).length));
-    const scaled = items.length !== maxSize;
-    const total = scaled ? Math.round((sum / items.length) * maxSize) : sum;
+    // dibujo en directo + respuestas
+    sfx.go();
+    const res = await drawTurn(ctx, { common, guessers, limitMs, canvas, prompt });
+    const rows = scoreTurn(res.guesses, guessers, limitMs);
+    const okRows = rows.filter((r) => r.ok);
+    const bonus = okRows.length * DRAWER_BONUS;
+    rows.forEach((r) => {
+      const s = stats[r.id];
+      s.pts += r.pts; s.fails += r.fails;
+      if (r.ok) { s.ok++; s.ms.push(r.ms); }
+    });
+    stats[drawerId].pts += bonus;
+    const sum = rows.reduce((a, r) => a + r.pts, 0) + bonus;
+    const total = guessers.length ? Math.round(sum * (maxGuessers / guessers.length)) : 0;
     addScore(ti, total);
-    const culprit = pickCulprit(items);
-    const jokes = [culpritJoke(items[culprit], items.length, limitMs), drawSummaryJoke(team.name, items.filter((i) => i.ok).length, items.length)];
-    publish({ phase: 'draw-summary', team: ti, total, sum, avgOf: scaled ? maxSize : 0, culprit, culpritId: items[culprit].drawerId, jokes, items: items.map(({ strokes, ...rest }) => rest) });
-    show('drawSummary');
-    $('#sumTitle').innerHTML = `<span style="color:${team.color}">${team.emoji} ${esc(team.name)}</span>`;
-    $('#sumTotal').textContent = '0';
-    $('#sumTotal').nextElementSibling.textContent = scaled ? `puntos · media × ${maxSize}` : 'puntos';
-    $('#sumJoke').innerHTML = '';
-    $('#sumGallery').style.setProperty('--n', items.length);
-    $('#sumGallery').innerHTML = items.map((it, k) => `
-      <figure class="gal ${it.ok ? 'ok' : 'ko'}" style="--r:${(k % 2 ? 1 : -1) * (1 + (k % 3))}deg">
-        <canvas data-k="${k}"></canvas>
-        <figcaption><b>${esc(it.drawerName)}</b><span>${esc(it.prompt)}</span><em>${it.ok ? `✅ ${fmtMs(it.ms)}` : it.r === 'pass' ? '🏳️ Se rindió' : '⏰ Tiempo'}</em></figcaption>
-        <div class="gal-pts ${it.pts ? '' : 'zero'}">+${it.pts}</div>
-      </figure>`).join('');
-    document.querySelectorAll('#sumGallery canvas').forEach((cv) => { fitCanvas(cv); drawStrokes(cv, items[Number(cv.dataset.k)].strokes); });
-    gsap.from('.gal', { y: 300, rotation: () => gsap.utils.random(-30, 30), opacity: 0, stagger: 0.15, duration: 0.7, ease: 'back.out(1.4)' });
-    const counter = { v: 0 };
-    gsap.to(counter, { v: total, duration: 1.5, delay: 0.6, onUpdate: () => { $('#sumTotal').textContent = Math.round(counter.v); } });
-    sfx.drumroll(1.4);
-    await sleep(2200);
-    // señalar al culpable
-    const fig = document.querySelectorAll('#sumGallery .gal')[culprit];
-    fig.classList.add('culprit');
-    fig.insertAdjacentHTML('beforeend', '<div class="culprit-stamp">🚨 CULPABLE</div>');
-    gsap.fromTo(fig.querySelector('.culprit-stamp'), { scale: 4, rotation: -30, opacity: 0 }, { scale: 1, rotation: -12, opacity: 1, duration: 0.5, ease: 'back.out(1.8)' });
-    gsap.fromTo(fig, { x: -10 }, { x: 10, duration: 0.07, repeat: 9, yoyo: true, ease: 'none', clearProps: 'x' });
-    sfx.wrong();
-    await sleep(700);
-    ctx.showJoke('#sumJoke', jokes);
-    await wait(11000);
+    const fastest = okRows.sort((a, b) => a.ms - b.ms)[0];
+    const spammer = [...rows].sort((a, b) => b.fails - a.fails)[0];
+    const jokes = turnJokes({ drawerName: drawer.name, team: team.name, ok: okRows.length, of: rows.length, pass: res.r === 'pass', fastest, spammer: spammer && { n: spammer.n, f: spammer.fails } });
+
+    // resultado
+    const all = okRows.length === rows.length;
+    publish({ phase: 'draw-result', ...common, r: res.r, rows, bonus, total, jokes });
+    ctx.renderMiniScores('#drawScores');
+    const stamp = $('#drawStamp');
+    stamp.className = `stamp on ${okRows.length ? 'ok' : 'ko'}`;
+    stamp.innerHTML = all ? `¡PLENO!<small>+${total}</small>` : okRows.length ? `${okRows.length} DE ${rows.length}<small>${total >= 0 ? '+' : ''}${total}</small>`
+      : res.r === 'pass' ? `¡SE RINDE!<small>${total}</small>` : `¡NADIE!<small>${total}</small>`;
+    $('#drawMask').innerHTML = maskHtml(prompt, { reveal: true });
+    $('#drawMask').classList.add('reveal');
+    $('#drawGuessers').innerHTML = resultRows(rows, drawer.name, bonus);
+    gsap.fromTo(stamp, { scale: 3, rotation: -25, opacity: 0 }, { scale: 1, rotation: -8, opacity: 1, duration: 0.5, ease: 'back.out(1.8)' });
+    gsap.from('#drawMask .mw i', { rotationY: 90, stagger: 0.03, duration: 0.25 });
+    if (okRows.length) { sfx.correct(); window.confetti?.({ particleCount: all ? 120 : 60, spread: 70, origin: { x: 0.35, y: 0.6 } }); } else sfx.wrong();
+    await sleep(900);
+    ctx.showJoke('#drawJoke', jokes);
+    await wait(7000);
   }
+
+  if (isRunning() && order.length) await showRanking(ctx, stats);
 }
 
-// Espera a que el dibujante pulse "Acertado"/"Pasar" (o A/P en el teclado del portátil) o se acabe el tiempo.
-function drawTurn(ctx, turnId, limitMs, canvas) {
-  const { net, base, $, sfx } = ctx;
+// Fila de progreso en directo de cada adivinador: palabras acertadas, fallos y tiempo.
+function guesserRows(guessers, guesses, limitMs) {
+  return guessers.map(([id, p]) => {
+    const g = guesses[id] || {};
+    const dots = Array.from({ length: WORDS_PER_PHRASE }, (_, j) => `<i class="${g.found?.[j] ? 'on' : ''}"></i>`).join('');
+    const done = g.ms != null && Array.from({ length: WORDS_PER_PHRASE }, (_, j) => g.found?.[j]).every(Boolean);
+    return `<li class="${done ? 'done' : ''}"><b>${esc(p.name)}</b><span class="dots">${dots}</span>`
+      + `<em>${done ? `✅ ${fmtMs(Math.min(g.ms, limitMs))}` : ''}${g.fails ? ` <u>❌×${g.fails}</u>` : ''}</em></li>`;
+  }).join('') || '<li class="empty">Nadie adivina 🤷</li>';
+}
+
+function resultRows(rows, drawerName, bonus) {
+  return rows.map((r) => `<li class="${r.ok ? 'done' : 'ko'}"><b>${esc(r.n)}</b>`
+    + `<em>${r.ok ? `✅ ${fmtMs(r.ms)}` : `${r.words}/${WORDS_PER_PHRASE}`}${r.fails ? ` <u>❌×${r.fails}</u>` : ''}</em>`
+    + `<i class="pts ${r.pts < 0 ? 'neg' : ''}">${r.pts >= 0 ? '+' : ''}${r.pts}</i></li>`).join('')
+    + `<li class="drawer"><b>✏️ ${esc(drawerName)}</b><em>${bonus ? 'bonus de dibujante' : 'nadie le entiende'}</em><i class="pts">+${bonus}</i></li>`;
+}
+
+// Espera a que acierten todos, el dibujante se rinda (o P en el portátil) o se acabe el tiempo.
+// Las pistas de letras se publican al HINT_AT del tiempo.
+function drawTurn(ctx, { common, guessers, limitMs, canvas, prompt }) {
+  const { net, base, $, sfx, publish } = ctx;
+  const { turnId } = common;
   return new Promise((resolve) => {
     const t0 = performance.now();
+    const startedAt = Date.now();
     let done = false;
+    let guesses = {};
+    const hints = [];
+    publish({ phase: 'draw', ...common, startedAt, hints });
     const sketch = watchSketch(net, `${base}/draw/${turnId}/s`, canvas);
     const bar = window.gsap.to('#drawBar', { width: '0%', duration: limitMs / 1000, ease: 'none' });
     let lastSec = Math.ceil(limitMs / 1000);
+    const hintTimers = HINT_AT.map((f) => setTimeout(() => {
+      const h = pickHint(prompt, hints);
+      if (!h || done) return;
+      hints.push(h);
+      $('#drawMask').innerHTML = maskHtml(prompt, { hints });
+      sfx.pop?.();
+      publish({ phase: 'draw', ...common, startedAt, hints: [...hints] });
+    }, limitMs * f));
+    const allDone = () => guessers.length > 0 && scoreTurn(guesses, guessers, limitMs).every((r) => r.ok);
     const finish = (r) => {
       if (done) return;
       done = true;
       const ms = Math.min(performance.now() - t0, limitMs);
       clearInterval(iv);
+      hintTimers.forEach(clearTimeout);
       bar.kill();
       unsubCtl();
+      unsubGuess();
       document.removeEventListener('keydown', onKey);
       ctx.setSkip(null);
       const strokes = sketch.strokes();
       sketch.stop();
-      resolve({ r, ms, strokes });
+      resolve({ r, ms, strokes, guesses });
     };
     const iv = setInterval(() => {
       const left = Math.ceil((limitMs - (performance.now() - t0)) / 1000);
@@ -193,12 +203,54 @@ function drawTurn(ctx, turnId, limitMs, canvas) {
       }
       if (performance.now() - t0 >= limitMs) finish('timeout');
     }, 100);
-    const unsubCtl = net.onValue(`${base}/drawCtl/${turnId}`, (v) => { if (v?.r === 'ok' || v?.r === 'pass') finish(v.r); });
-    const onKey = (e) => {
-      if (e.code === 'KeyA') finish('ok');
-      if (e.code === 'KeyP' || e.code === 'KeyN') finish('pass');
-    };
+    const unsubCtl = net.onValue(`${base}/drawCtl/${turnId}`, (v) => { if (v?.r === 'pass') finish('pass'); });
+    const unsubGuess = net.onValue(`${base}/guess/${turnId}`, (v) => {
+      if (done) return;
+      const before = guesses;
+      guesses = v || {};
+      $('#drawGuessers').innerHTML = guesserRows(guessers, guesses, limitMs);
+      // sonido por cada novedad: acierto completo o fallo
+      for (const [id] of guessers) {
+        const a = before[id] || {}; const b = guesses[id] || {};
+        if ((b.fails || 0) > (a.fails || 0)) sfx.wrong();
+        else if (b.ms != null && a.ms == null) sfx.correct();
+      }
+      if (allDone()) setTimeout(() => finish('done'), 600);
+    });
+    const onKey = (e) => { if (e.code === 'KeyP') finish('pass'); };
     document.addEventListener('keydown', onKey);
     ctx.setSkip(null); // Espacio no hace nada aquí: un toque accidental no debe costar el dibujo
   });
+}
+
+// Clasificación individual de la ronda: los mejores y los paquetes.
+async function showRanking(ctx, stats) {
+  const { $, show, publish, wait, sleep, sfx } = ctx;
+  const gsap = window.gsap;
+  const ranked = rankPlayers(stats);
+  if (!ranked.length) return;
+  const half = ranked.length >= 6 ? 3 : Math.ceil(ranked.length / 2);
+  const best = ranked.slice(0, half);
+  const worst = ranked.slice(half).slice(-3).reverse(); // el peor primero
+  const jokes = rankJokes(ranked[0], ranked.length > 1 ? ranked[ranked.length - 1] : null);
+  const slim = (r) => ({ id: r.id, n: r.n, t: r.t, ok: r.ok, fails: r.fails, avg: Number.isFinite(r.avg) ? Math.round(r.avg) : null, pts: r.pts });
+  publish({ phase: 'draw-rank', ranking: ranked.map(slim), jokes });
+  show('drawRank');
+  const row = (r) => {
+    const pos = ranked.indexOf(r) + 1;
+    const t = TEAMS[r.t] || TEAMS[0];
+    return `<li style="--c:${t.color}"><span class="pos">${pos}º</span><b>${esc(r.n)}</b>`
+      + `<span class="st">${r.ok} ✅ · ${r.fails} ❌${Number.isFinite(r.avg) ? ` · ${fmtMs(r.avg).replace(/,(\d)\d\d/, ',$1')}` : ''}</span><i>${r.pts}</i></li>`;
+  };
+  $('#rankBest').innerHTML = best.map(row).join('');
+  $('#rankWorst').innerHTML = worst.map(row).join('') || '<li class="empty">Aquí no hay paquetes… de momento</li>';
+  $('#rankJoke').innerHTML = '';
+  gsap.from('#rankBest li', { x: -200, opacity: 0, stagger: 0.25, duration: 0.5, ease: 'back.out(1.6)' });
+  sfx.drumroll?.(1.2);
+  await sleep(1400);
+  gsap.from('#rankWorst li', { y: 120, rotation: () => gsap.utils.random(-15, 15), opacity: 0, stagger: 0.3, duration: 0.6, ease: 'bounce.out' });
+  await sleep(900);
+  sfx.wrong();
+  ctx.showJoke('#rankJoke', jokes);
+  await wait(11000);
 }
