@@ -16,18 +16,18 @@ npm run dev
 
 ## Preguntas
 
-Por defecto se cargan las de `data/ejemplo.json`. Para la partida real, usa **📂 Cargar preguntas** en la pantalla con un JSON guardado en `privado/` (ignorado por git):
+- **Banco genérico:** `data/preguntas.json` (Navidad, `dif` 1-3). Cada partida elige el nº del selector **❓ Nº**: dificultad creciente, ~1 de cada 4 personal y sin repetir entre partidas.
+- **Personales por grupo:** `data/grupos/<grupo>.json`, listados en `data/grupos/index.json`. Se elige el grupo en el lobby (**👥**) o "sin personales". Para jugar con otra gente: añade otro fichero + su línea en `index.json`, o carga uno local con **📂** (no hace falta subirlo).
 
 ```json
-[
-  { "q": "¿En qué empresa trabaja Hellen?", "options": ["Correcta", "Señuelo 1", "Señuelo 2", "Señuelo 3"], "correct": 0, "about": "Hellen" }
-]
+{ "preguntas": [
+  { "about": "Oscar", "q": "¿Cómo se llamaba la perra de Óscar?", "options": ["Correcta", "Señuelo 1", "Señuelo 2", "Señuelo 3"], "correct": 0 }
+], "frases": ["Cuñado bailando sevillanas"] }
 ```
 
-- `correct`: índice de la respuesta buena (las opciones se barajan solas).
-- `about` (opcional): nombre del protagonista; si juega con ese nombre, no puntúa en esa pregunta.
-
-> ⚠️ El repo es público. **Nunca** subas datos de los amigos: solo en `privado/` o `*.privado.json`.
+- `correct`: índice de la buena (las opciones se barajan solas). `about`: nombre(s) del protagonista; solo marca la pregunta como personal (el protagonista también juega).
+- `frases` (opcional): frases de dibujo del grupo (3 palabras que cuenten).
+- `privado/` sigue ignorado por git para lo que no se quiera publicar.
 
 ## Firebase (para jugar con móviles reales)
 

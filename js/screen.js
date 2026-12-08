@@ -254,6 +254,30 @@ function initVoicePanel() {
   $('#vClear').onclick = async () => { await clearVoiceCache(); msg('Caché de voz borrada.'); };
 }
 
+// Preguntas personales por grupo de amigos: data/grupos/index.json lista los ficheros.
+// Se elige en el lobby (👥) y se recuerda en este navegador; "sin personales" = solo el banco.
+async function loadGroup(file) {
+  localStorage.setItem('lc.group', file || 'none');
+  extra = []; extraName = ''; customPhrases = [];
+  if (file) {
+    try {
+      extra = validQuestions(await (await fetch(`data/grupos/${file}`)).json());
+      extraName = $('#qGroup').selectedOptions[0]?.textContent || file;
+    } catch (e) { alert(`No se pudo cargar ${file}: ${e.message}`); }
+  }
+  refreshQuestions();
+}
+
+async function initGroups() {
+  let groups = [];
+  try { groups = await (await fetch('data/grupos/index.json')).json(); } catch { /* sin grupos */ }
+  const saved = FAST < 1 ? 'none' : (localStorage.getItem('lc.group') ?? groups[0]?.file ?? 'none');
+  const pick = groups.some((g) => g.file === saved) ? saved : '';
+  $('#qGroup').innerHTML = '<option value="">— sin personales —</option>'
+    + groups.map((g) => `<option value="${esc(g.file)}"${g.file === pick ? ' selected' : ''}>${esc(g.name)}</option>`).join('');
+  if (pick) await loadGroup(pick);
+}
+
 async function initLobby() {
   // ?keep = vuelta al lobby tras Esc×2: se conservan los jugadores de la sala
   if (P.has('keep')) {
@@ -266,6 +290,7 @@ async function initLobby() {
     bank = validQuestions(await (await fetch(FAST < 1 ? 'data/ejemplo.json' : 'data/preguntas.json')).json());
     refreshQuestions();
   } catch (e) { $('#qInfo').textContent = 'No hay preguntas de ejemplo'; }
+  await initGroups();
 
   $('#teamsSeg').addEventListener('click', (e) => {
     const n = Number(e.target.dataset.teams);
@@ -292,8 +317,18 @@ async function initLobby() {
   $('#qfile').onchange = async (e) => {
     const f = e.target.files[0];
     if (!f) return;
-    try { extra = validQuestions(JSON.parse(await f.text())); extraName = f.name; refreshQuestions(); } catch (err) { alert(err.message); }
+    try {
+      extra = validQuestions(JSON.parse(await f.text()));
+      extraName = f.name;
+      const sel = $('#qGroup');
+      sel.querySelector('option[data-local]')?.remove();
+      sel.insertAdjacentHTML('beforeend', `<option data-local value="">📂 ${esc(f.name)}</option>`);
+      sel.lastElementChild.selected = true;
+      refreshQuestions();
+    } catch (err) { alert(err.message); }
+    e.target.value = '';
   };
+  $('#qGroup').onchange = (e) => { if (!e.target.selectedOptions[0].hasAttribute('data-local')) loadGroup(e.target.value); };
   initVoicePanel();
   $('#startBtn').onclick = () => startGame();
   document.querySelectorAll('[data-round]').forEach((b) => { b.onclick = () => startGame(b.dataset.round); });

@@ -1,0 +1,17 @@
+{
+  "_info": "Preguntas personales de la cuadrilla (Navidad 2026). Un fichero por grupo de amigos; se elige en el lobby y se suma al banco genérico.",
+  "preguntas": [
+    { "about": "Helen", "q": "¿Cómo se llaman las hermanas de Helen?", "options": ["Carmen y Begoña", "Carmen y Beatriz", "Begoña y Pilar", "Marta y Begoña"], "correct": 0 },
+    { "about": "Oscar", "q": "¿En qué ciudad se tiró Óscar por las escaleras?", "options": ["Ibiza", "Málaga", "Logroño", "Marsella"], "correct": 0 },
+    { "about": "Oscar", "q": "¿Cómo se llama la empresa en la que trabaja Óscar?", "options": ["Escamilla", "Jolca", "Goya", "La Polla"], "correct": 0 },
+    { "about": "Elena", "q": "¿Qué día es el cumpleaños de Elena?", "options": ["29 de diciembre", "28 de diciembre", "26 de diciembre", "27 de diciembre"], "correct": 0 },
+    { "about": "Marta", "q": "¿Qué hay que marcar en el portero automático para que Marta te abra?", "options": ["8/9", "9/8", "8/6", "6/9"], "correct": 0 },
+    { "about": "Oscar", "q": "¿Cómo se llamaba la perra de Óscar?", "options": ["Trufi", "Trufa", "Pitufa", "Truji"], "correct": 0 },
+    { "about": "Laura", "q": "¿Cuál es el segundo apellido de Laura?", "options": ["Nevado", "Nevares", "Navarro", "Nevada"], "correct": 0 },
+    { "about": "Helen", "q": "¿Cómo se llama la pareja de Helen?", "options": ["Iris", "Pupila", "Miriam", "Sara"], "correct": 0 },
+    { "about": "Inma", "q": "¿Qué alimento odia Inma en crudo?", "options": ["Cebolla", "Atún", "Roquefort", "Cilantro"], "correct": 0 },
+    { "about": "Lora", "q": "¿En qué año se casó Lora?", "options": ["2020", "2021", "2019", "2023"], "correct": 0 },
+    { "about": ["Javi", "Inma"], "q": "¿Cuántos años llevan casados Javi e Inma?", "options": ["10", "5", "12", "30"], "correct": 0 }
+  ],
+  "frases": []
+}
