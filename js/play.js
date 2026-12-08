@@ -4,6 +4,7 @@ import { TEAMS, OPTIONS, fmtMs, esc } from './common.js';
 import { personalLine } from './jokes.js';
 import { COLORS, WIDTHS, fitCanvas, drawStrokes, watchSketch } from './sketch.js';
 import { renderMusicPhase, stopMusicPad } from './music-pad.js';
+import { renderSleighPhase, stopSleighPad } from './sleigh-pad.js';
 
 const gsap = window.gsap;
 const $ = (s) => document.querySelector(s);
@@ -290,6 +291,8 @@ function render() {
   if (state.phase.startsWith('draw')) return renderDrawPhase(team);
   if (state.phase.startsWith('music')) return renderMusicPhase({ state, pid, me, net, base, msg, view });
   stopMusicPad();
+  if (state.phase.startsWith('sleigh')) return renderSleighPhase({ state, pid, me, net, base, msg, view });
+  stopSleighPad();
   const excluded = Object.values(state.excluded || {});
   const isAboutMe = excluded.includes(pid);
 

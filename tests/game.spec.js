@@ -34,6 +34,7 @@ test('partida completa: el equipo que acierta más rápido gana', async ({ conte
 
   await screen.uncheck('#rDraw'); // este test cubre solo la ronda de preguntas
   await screen.uncheck('#rMusic');
+  await screen.uncheck('#rSleigh');
   await screen.click('#startBtn');
 
   const playerLoop = async ({ page, right }, idx) => {

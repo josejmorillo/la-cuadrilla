@@ -6,6 +6,7 @@ import { TEAMS, OPTIONS, scoreFor, shuffle, roomCode, fmtMs, esc, norm } from '.
 import { revealJokes, scoresJoke, loserJoke } from './jokes.js';
 import { roundDraw } from './round-draw.js';
 import { roundMusic } from './round-music.js';
+import { roundSleigh } from './round-sleigh.js';
 import { initBots } from './bots.js';
 
 const gsap = window.gsap;
@@ -18,7 +19,7 @@ const net = await createNet();
 const room = (P.get('room') || roomCode()).toUpperCase();
 const base = `rooms/${room}`;
 
-let settings = { teams: 2, seconds: 10, voice: true, rounds: { quiz: true, draw: true, music: true }, drawSecs: 60 };
+let settings = { teams: 2, seconds: 10, voice: true, rounds: { quiz: true, draw: true, music: true, sleigh: true }, drawSecs: 60 };
 let customActions = [];
 let players = {};
 let questions = [];
@@ -94,7 +95,7 @@ function renderTeams() {
     }
     li.onclick = () => { if (confirm(`¿Expulsar a ${li.textContent}?`)) net.remove(`${base}/players/${li.dataset.id}`); };
   });
-  $('#startBtn').disabled = !((settings.rounds.quiz && questions.length) || settings.rounds.draw || settings.rounds.music);
+  $('#startBtn').disabled = !((settings.rounds.quiz && questions.length) || settings.rounds.draw || settings.rounds.music || settings.rounds.sleigh);
 }
 
 // Formatos admitidos: [preguntas] o { "preguntas": [...], "acciones": ["comiéndose un kebab", ...] }
@@ -139,6 +140,7 @@ async function initLobby() {
   $('#rQuiz').onchange = (e) => { settings.rounds.quiz = e.target.checked; renderTeams(); };
   $('#rDraw').onchange = (e) => { settings.rounds.draw = e.target.checked; renderTeams(); };
   $('#rMusic').onchange = (e) => { settings.rounds.music = e.target.checked; renderTeams(); };
+  $('#rSleigh').onchange = (e) => { settings.rounds.sleigh = e.target.checked; renderTeams(); };
   // Bots de prueba: rellenan cada equipo hasta N miembros (0 = quitar). También con ?bots=2|3
   $('#botsSeg').addEventListener('click', (e) => {
     const n = e.target.dataset.bots;
@@ -154,12 +156,13 @@ async function initLobby() {
   $('#startBtn').onclick = () => startGame();
   document.querySelectorAll('[data-round]').forEach((b) => { b.onclick = () => startGame(b.dataset.round); });
   // ?ronda=dibujo | preguntas → deja marcada solo esa ronda
-  const only = { dibujo: 'draw', preguntas: 'quiz', musica: 'music' }[P.get('ronda')];
+  const only = { dibujo: 'draw', preguntas: 'quiz', musica: 'music', renos: 'sleigh' }[P.get('ronda')];
   if (only) {
-    settings.rounds = { quiz: only === 'quiz', draw: only === 'draw', music: only === 'music' };
+    settings.rounds = { quiz: only === 'quiz', draw: only === 'draw', music: only === 'music', sleigh: only === 'sleigh' };
     $('#rQuiz').checked = settings.rounds.quiz;
     $('#rDraw').checked = settings.rounds.draw;
     $('#rMusic').checked = settings.rounds.music;
+    $('#rSleigh').checked = settings.rounds.sleigh;
     renderTeams();
   }
   if (Number(P.get('bots')) > 0) bots.fill(Number(P.get('bots')));
@@ -179,7 +182,7 @@ async function initLobby() {
 function backToLobby() {
   running = false;
   scores = [0, 0, 0];
-  ['answers', 'draw', 'drawCtl', 'music'].forEach((k) => net.remove(`${base}/${k}`));
+  ['answers', 'draw', 'drawCtl', 'music', 'sleigh', 'sleighLive'].forEach((k) => net.remove(`${base}/${k}`));
   show('lobby');
   renderTeams();
   publish({ phase: 'lobby' });
@@ -190,6 +193,7 @@ const ROUNDS = {
   quiz: { title: 'PREGUNTAS RELÁMPAGO', run: () => roundQuiz(), ok: () => questions.length > 0 },
   draw: { title: '¡A DIBUJAR!', run: () => roundDraw(drawCtx), ok: () => true },
   music: { title: '¡LA ORQUESTA!', run: () => roundMusic(drawCtx), ok: () => true },
+  sleigh: { title: '¡LOS RENOS DEL POLVORÓN!', run: () => roundSleigh(drawCtx), ok: () => true },
 };
 
 // only = id de ronda para probarla directamente (botones "Probar ronda")
@@ -201,7 +205,7 @@ async function startGame(only = null) {
   document.documentElement.requestFullscreen?.().catch(() => {});
   running = true;
   scores = [0, 0, 0];
-  await Promise.all(['answers', 'draw', 'drawCtl', 'music'].map((k) => net.remove(`${base}/${k}`)));
+  await Promise.all(['answers', 'draw', 'drawCtl', 'music', 'sleigh', 'sleighLive'].map((k) => net.remove(`${base}/${k}`)));
 
   for (let r = 0; r < plan.length && running; r++) {
     skipRound = false;

@@ -1,0 +1,640 @@
+// Ronda "Los Renos del Polvorón": los equipos corren A LA VEZ por el mismo camino de montaña.
+// Cada miembro es un reno pegado al borde del trineo (un disco de color: lo que choca); mientras mantiene
+// pulsado su botón, su reno se tira un pedo que empuja el trineo en dirección contraria. El hielo resbala.
+// Los lados del camino son cornisas: salirse = caer al vacío. Vista compartida si los trineos van cerca;
+// pantalla partida en columnas si se separan. La pantalla es la autoridad: simula (sleigh-core.js), pinta y
+// puntúa. Móviles → rooms/R/sleigh/<turnId>/<pid>/k<n> = { on: 0|1, ms: ms de pedo acumulados }.
+// Monta su propio HTML y CSS para no tocar screen.html más que para el checkbox.
+import { TEAMS, esc, shuffle } from './common.js';
+import { CFG, makeTrack, makeSleigh, assignReindeer, step, applyThrust, pushStrength, pushDir, gasTick, sleighPoints, pilotWish, pushGain, mulberry32, clamp } from './sleigh-core.js';
+import { createFartAudio } from './sleigh-audio.js';
+import { sleighTutorial, sleighGo, crashLine, deadLine, doneLine, sleighFinalLine, sleighAwards } from './jokes-sleigh.js';
+
+let audio = null;
+let mounted = false;
+const HUD_H = 50;
+const fmtT = (t) => `${t.toFixed(1).replace('.', ',')} s`;
+
+function mount() {
+  if (mounted) return;
+  mounted = true;
+  if (!document.querySelector('link[href$="css/sleigh.css"]')) {
+    const l = document.createElement('link');
+    l.rel = 'stylesheet';
+    l.href = 'css/sleigh.css';
+    document.head.appendChild(l);
+  }
+  const host = document.querySelector('.view')?.parentElement || document.body;
+  host.insertAdjacentHTML('beforeend', `
+    <section id="sleigh" class="view">
+      <div class="hud">
+        <span class="counter" id="slTitle">🦌💨 Los Renos del Polvorón</span>
+        <div class="mini-scores" id="slScores"></div>
+      </div>
+      <div class="sl-stage" id="slStage"><canvas id="slCanvas"></canvas><div class="sl-info" id="slInfo"></div><div class="sl-count" id="slCount"></div></div>
+    </section>
+    <section id="sleighSummary" class="view">
+      <div class="sum-head"><h2 class="sum-title sl-title">🦌💨 ¿Quién llega a casa?</h2></div>
+      <div class="sl-cards" id="slCards"></div>
+      <div class="joke" id="slSumJoke"></div>
+    </section>`);
+}
+
+export async function roundSleigh(ctx) {
+  mount();
+  const { net, base, publish, $, show, wait, sleep, speak, sfx, activePlayers, addScore, isRunning, setSkip } = ctx;
+  const gsap = window.gsap;
+  const fast = ctx.FAST < 1;
+  audio ??= createFartAudio({ volume: 0.55 });
+  audio.resume();
+
+  const seed = (Math.random() * 1e9) | 0;
+  const track = makeTrack(seed, fast);
+  const turnId = `s${Date.now().toString(36)}`;
+  const rnd = Math.random;
+
+  const groups = [];
+  for (let ti = 0; ti < ctx.settings.teams; ti++) {
+    const members = activePlayers().filter(([, p]) => p.team === ti).map(([pid, p]) => ({ pid, name: p.name, bot: !!p.bot }));
+    if (members.length) groups.push({ ti, members });
+  }
+  if (!groups.length) return;
+  const lane = (i) => (i - (groups.length - 1) / 2) * 3.4;
+  const teams = groups.map(({ ti, members }, i) => {
+    const byId = Object.fromEntries(members.map((m) => [m.pid, m]));
+    const rd = assignReindeer(shuffle(members.map((m) => m.pid))).map((r) => ({
+      ...r, name: byId[r.pid].name, bot: byId[r.pid].bot,
+      on: false, onSince: 0, applied: 0, pend: 0, gas: 1, next: rnd() * 2, voice: null, glow: 0,
+    }));
+    return {
+      i, ti, team: TEAMS[ti], members, rd, acc: pushStrength(rd.length), s: makeSleigh(seed, lane(i)),
+      farts: Object.fromEntries(members.map((m) => [m.pid, 0])), blame: {}, lastFart: null,
+      puffs: [], hist: [], shake: 0, boom: 0, fallSide: 0, fallKind: null,
+    };
+  });
+  const pan = (i) => (teams.length === 1 ? 0 : -0.8 + (1.6 * i) / (teams.length - 1));
+  const reindeer = Object.fromEntries(teams.map((T) => [`t${T.ti}`, T.rd.map(({ pid, k, a, name }) => ({ pid, k, a, name }))]));
+  const common = { turnId, reindeer, drain: CFG.gasDrain, regen: CFG.gasRegen, minPuff: CFG.minPuff, maxHold: CFG.maxHold, lives: CFG.lives };
+
+  // ---------- pedos: sonido y estado ----------
+  let voices = 0;
+  function startFart(T, r) {
+    if (r.on) return;
+    r.on = true;
+    r.onSince = simT;
+    if (voices < 8) { voices++; r.voice = audio.fartStart({ size: rnd(), pan: pan(T.i) }); }
+  }
+  function stopFart(r) {
+    if (!r.on) return;
+    r.on = false;
+    if (r.voice) { r.voice.stop(); r.voice = null; voices--; }
+  }
+
+  // ---------- entrada de los móviles ----------
+  const unsub = net.onValue(`${base}/sleigh/${turnId}`, (v) => {
+    for (const T of teams) for (const r of T.rd) {
+      if (r.bot) continue;
+      const x = v?.[r.pid]?.[`k${r.k}`];
+      if (!x) continue;
+      const ms = Number(x.ms) || 0;
+      if (x.on) {
+        if (!r.on && ms >= r.applied) startFart(T, r);
+      } else {
+        const wasOn = r.on;
+        stopFart(r);
+        // lo que el móvil dice que duró y la pantalla no llegó a aplicar (toques cortos, latencia) → de golpe
+        const missing = ms - r.applied;
+        if (missing > 0) {
+          r.pend += Math.min(missing, 500) / 1000;
+          if (!wasOn) audio.fart({ size: Math.min(1, missing / 600), pan: pan(T.i) });
+        }
+        r.applied = Math.max(r.applied, ms);
+      }
+    }
+  });
+
+  function puff(T, r, n = 1) {
+    const c = Math.cos((r.a * Math.PI) / 180);
+    const sn = Math.sin((r.a * Math.PI) / 180);
+    for (let k = 0; k < n; k++) {
+      T.puffs.push({ x: T.s.x + c * (CFG.r + 0.3), y: T.s.y + sn * (CFG.r + 0.3), vx: c * (1.5 + rnd() * 2) + (rnd() - 0.5), vy: sn * (1.5 + rnd() * 2) + (rnd() - 0.5), life: 1, r: 0.25 + rnd() * 0.35 });
+    }
+  }
+
+  // ---------- física (paso fijo, con setInterval para no depender del repintado) ----------
+  let simT = 0;
+  let lastSpeak = 0;
+  const say = (line, force = false) => {
+    const now = performance.now();
+    if (!force && now - lastSpeak < 3500) return;
+    lastSpeak = now;
+    speak(line);
+  };
+  const latSteps = Math.round((fast ? 0.2 : 0.35) / CFG.dt);
+
+  function botThink(T, r) {
+    if (simT < r.next) return;
+    if (T.s.status === 'ready') { // calentamiento: algún pedo suelto de prueba
+      if (r.on) { stopFart(r); r.next = simT + 1 + rnd() * 2.5; } else { startFart(T, r); r.next = simT + 0.15 + rnd() * 0.5; }
+      return;
+    }
+    r.next = simT + 0.15 + rnd() * 0.2;
+    const old = T.hist[Math.max(0, T.hist.length - 1 - latSteps)] || T.s;
+    const want = (pushGain(pilotWish(old, track, (rnd() - 0.5) * 2.4), r.a) > 0.4 || rnd() < 0.02) && r.gas > 0.05;
+    if (want) startFart(T, r); else stopFart(r);
+  }
+
+  function onEvent(T, ev) {
+    const name = T.team.name;
+    if (ev.type === 'crash' || ev.type === 'dead') {
+      T.shake = 1;
+      T.boom = 1;
+      T.fallKind = ev.kind;
+      T.fallSide = Math.sign(ev.x - track.center(ev.y)) || 1;
+      T.rd.forEach(stopFart);
+      audio.crash({ pan: pan(T.i) });
+      if (T.lastFart && T.s.t - T.lastFart.t < 1.2) T.blame[T.lastFart.pid] = (T.blame[T.lastFart.pid] || 0) + 1;
+      if (ev.type === 'dead') { sfx.wrong(); say(deadLine(name, Math.round((100 * T.s.y) / track.L)), true); } else say(crashLine(name, ev.kind, ev.e));
+    }
+    if (ev.type === 'done') {
+      T.rd.forEach(stopFart);
+      sfx.correct();
+      window.confetti?.({ particleCount: 120, spread: 70, origin: { x: (T.i + 0.5) / teams.length, y: 0.3 } });
+      say(doneLine(name, fmtT(T.s.finishT)), true);
+    }
+  }
+
+  // Choques entre trineos de distintos equipos: rebote elástico (no quita vidas, pero empuja hacia el borde…)
+  function bumps() {
+    for (let i = 0; i < teams.length; i++) for (let j = i + 1; j < teams.length; j++) {
+      const A = teams[i].s;
+      const B = teams[j].s;
+      const ok = (s) => (s.status === 'play' || s.status === 'ready') && s.freeze <= 0 && s.ghost <= 0;
+      if (!ok(A) || !ok(B)) continue;
+      const dx = B.x - A.x;
+      const dy = B.y - A.y;
+      const d = Math.hypot(dx, dy);
+      if (d >= CFG.r * 2 || d < 1e-6) continue;
+      const nx = dx / d;
+      const ny = dy / d;
+      const push = (CFG.r * 2 - d) / 2;
+      A.x -= nx * push; A.y -= ny * push;
+      B.x += nx * push; B.y += ny * push;
+      const rel = (B.vx - A.vx) * nx + (B.vy - A.vy) * ny;
+      if (rel >= 0) continue;
+      const imp = -rel * 0.9; // casi elástico
+      A.vx -= nx * imp; A.vy -= ny * imp;
+      B.vx += nx * imp; B.vy += ny * imp;
+      if (performance.now() - (bumpAt || 0) > 400) { bumpAt = performance.now(); sfx.pop(); teams[i].shake = teams[j].shake = 0.4; }
+    }
+  }
+  let bumpAt = 0;
+
+  function physics(dt) {
+    simT += dt;
+    for (const T of teams) {
+      const live = T.s.status === 'play' || T.s.status === 'ready';
+      for (const r of T.rd) {
+        if (r.bot && live) botThink(T, r);
+        if (r.on && simT - r.onSince > CFG.maxHold) stopFart(r);
+        if (r.bot) { r.gas = gasTick(r.gas, dt, r.on); if (r.on && r.gas <= 0) stopFart(r); }
+        let secs = 0;
+        if (r.on) { secs += dt; if (!r.bot) r.applied += dt * 1000; }
+        if (r.pend > 0) { secs += r.pend; puff(T, r, 3); r.glow = 1; r.pend = 0; }
+        if (secs > 0 && applyThrust(T.s, r.a, T.acc, secs)) {
+          T.farts[r.pid] = (T.farts[r.pid] || 0) + secs;
+          T.lastFart = { pid: r.pid, t: T.s.t };
+          if (r.on && rnd() < 0.5) puff(T, r);
+        }
+        r.glow = r.on ? 1 : Math.max(0, r.glow - dt * 3);
+      }
+      if (T.s.status === 'play') {
+        T.hist.push({ x: T.s.x, y: T.s.y, vx: T.s.vx, vy: T.s.vy });
+        if (T.hist.length > 60) T.hist.shift();
+      }
+      const ev = step(T.s, track, dt);
+      if (ev) onEvent(T, ev);
+      for (const p of T.puffs) { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.96; p.vy *= 0.96; p.life -= dt * 1.2; }
+      T.puffs = T.puffs.filter((p) => p.life > 0);
+      T.shake = Math.max(0, T.shake - dt * 2.5);
+      T.boom = Math.max(0, T.boom - dt * 0.8);
+    }
+    if (teams.length > 1) bumps();
+  }
+
+  // ---------- pintado ----------
+  const cv = $('#slCanvas');
+  const g = cv.getContext('2d');
+  let W = 0;
+  let H = 0;
+  function fit() {
+    const r = $('#slStage').getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    W = r.width;
+    H = r.height;
+    cv.width = Math.round(W * dpr);
+    cv.height = Math.round(H * dpr);
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  const emoji = (e, x, y, px, rot = 0) => {
+    g.save();
+    g.translate(x, y);
+    if (rot) g.rotate(rot);
+    g.font = `${Math.round(px)}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(e, 0, 0);
+    g.restore();
+  };
+  const label = (txt, x, y, color, px = 13) => {
+    g.font = `800 ${px}px "Bricolage Grotesque", sans-serif`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.lineWidth = 3.5;
+    g.strokeStyle = '#140c0c';
+    g.strokeText(txt, x, y);
+    g.fillStyle = color;
+    g.fillText(txt, x, y);
+  };
+  const hash = (a, b) => mulberry32((a * 73856093) ^ (b * 19349663) ^ seed)();
+  const short = (n) => (n.length > 8 ? `${n.slice(0, 7)}…` : n);
+
+  // Escala común a vista compartida y columnas (al cambiar de modo no hay zoom)
+  const scaleFor = () => Math.min(W / teams.length / 21, (H - HUD_H) / 24);
+  const cams = {};
+
+  // Vista del mundo en [x0, x0+w] centrada en focusY; pinta los trineos de `who`.
+  function drawView(key, x0, w, focusY, who, now) {
+    const scale = scaleFor();
+    const top = HUD_H;
+    const vh = H - top;
+    const cam = (cams[key] ??= { x: track.center(focusY) });
+    cam.x += (track.center(focusY + 5) - cam.x) * 0.05;
+    const shk = Math.max(0, ...who.map((T) => T.shake));
+    const shx = shk ? (rnd() - 0.5) * 12 * shk : 0;
+    const baseY = top + vh * 0.76;
+    const sx = (x) => x0 + w / 2 + (x - cam.x) * scale + shx;
+    const sy = (y) => baseY - (y - focusY) * scale;
+    const yMin = focusY - (H - baseY) / scale - 3;
+    const yMax = focusY + (baseY - top) / scale + 3;
+
+    g.save();
+    g.beginPath();
+    g.rect(x0, top, w, vh);
+    g.clip();
+    // el vacío: cielo de montaña al fondo, nubes que pasan por debajo
+    const sky = g.createLinearGradient(0, top, 0, H);
+    sky.addColorStop(0, '#0d2447');
+    sky.addColorStop(1, '#040a17');
+    g.fillStyle = sky;
+    g.fillRect(x0, top, w, vh);
+    for (let b = Math.floor((yMin * 0.5) / 9); b <= (yMax * 0.5) / 9 + 1; b++) {
+      const cy = baseY - (b * 9 - focusY * 0.5) * scale;
+      const cx = x0 + ((hash(b, 1) * 1.6 - 0.3) * w);
+      g.fillStyle = `rgba(200,220,255,${0.05 + hash(b, 2) * 0.07})`;
+      g.beginPath();
+      g.ellipse(cx, cy, scale * (4 + hash(b, 3) * 6), scale * (1 + hash(b, 4)), 0, 0, Math.PI * 2);
+      g.fill();
+    }
+    // pared de roca bajo la cornisa
+    const edge = (side, off) => {
+      for (let y = Math.floor(yMin); y <= yMax; y += 1) g.lineTo(sx(track.center(y) + side * (track.halfW(y) + off)), sy(y));
+    };
+    for (const side of [-1, 1]) {
+      g.beginPath();
+      edge(side, 0);
+      for (let y = Math.ceil(yMax); y >= yMin; y -= 1) g.lineTo(sx(track.center(y) + side * (track.halfW(y) + 1.6 + 0.6 * Math.sin(y * 1.3))), sy(y));
+      g.closePath();
+      g.fillStyle = '#3b4656';
+      g.fill();
+    }
+    // la cornisa nevada (el camino)
+    g.beginPath();
+    edge(-1, 0);
+    for (let y = Math.ceil(yMax); y >= yMin; y -= 1) g.lineTo(sx(track.center(y) + track.halfW(y)), sy(y));
+    g.closePath();
+    g.fillStyle = '#dcecf8';
+    g.fill();
+    g.strokeStyle = 'rgba(160,195,225,.6)';
+    g.lineWidth = 2;
+    for (let b = Math.floor(yMin / 5); b <= yMax / 5; b++) { // vetas de hielo
+      const yy = b * 5 + hash(b, 9) * 3;
+      const xx = track.center(yy) + (hash(b, 3) - 0.5) * track.halfW(yy) * 1.6;
+      g.beginPath();
+      g.moveTo(sx(xx), sy(yy));
+      g.lineTo(sx(xx + 0.5), sy(yy + 2.2));
+      g.stroke();
+    }
+    // borde: labio de nieve + carámbanos colgando hacia el vacío
+    for (const side of [-1, 1]) {
+      g.beginPath();
+      edge(side, 0);
+      g.strokeStyle = '#ffffff';
+      g.lineWidth = Math.max(4, scale * 0.45);
+      g.stroke();
+      g.fillStyle = 'rgba(190,225,255,.9)';
+      for (let y = Math.ceil(yMin / 1.5) * 1.5; y <= yMax; y += 1.5) {
+        const ex = sx(track.center(y) + side * track.halfW(y));
+        const len = (0.4 + hash(Math.round(y * 2), side + 3) * 0.9) * scale;
+        g.beginPath();
+        g.moveTo(ex, sy(y) - scale * 0.3);
+        g.lineTo(ex, sy(y) + scale * 0.3);
+        g.lineTo(ex + side * len, sy(y));
+        g.fill();
+      }
+    }
+    // salida y meta
+    for (const [yy, txt] of [[0, 'SALIDA'], [track.L, 'META']]) {
+      if (yy < yMin || yy > yMax) continue;
+      const a = sx(track.center(yy) - track.halfW(yy));
+      const b = sx(track.center(yy) + track.halfW(yy));
+      const sq = Math.max(6, scale * 0.6);
+      for (let x = a, k = 0; x < b; x += sq, k++) {
+        g.fillStyle = k % 2 ? '#140c0c' : '#fff';
+        g.fillRect(x, sy(yy) - sq, Math.min(sq, b - x), sq);
+        g.fillStyle = k % 2 ? '#fff' : '#140c0c';
+        g.fillRect(x, sy(yy), Math.min(sq, b - x), sq);
+      }
+      g.font = `${Math.round(Math.max(14, scale * 1.3))}px Bungee, Impact, sans-serif`;
+      g.textAlign = 'center';
+      g.fillStyle = '#8e1226';
+      g.fillText(txt, (a + b) / 2, sy(yy) - sq * 1.8);
+    }
+    // obstáculos
+    for (const o of track.items) if (o.y > yMin && o.y < yMax) emoji(o.e, sx(o.x), sy(o.y), o.r * 2.4 * scale);
+    // trineos
+    for (const T of who) drawSleigh(T, sx, sy, scale, now);
+    g.restore();
+  }
+
+  function drawSleigh(T, sx, sy, scale, now) {
+    const s = T.s;
+    for (const p of T.puffs) {
+      g.fillStyle = `rgba(150,205,70,${0.6 * p.life})`;
+      g.beginPath();
+      g.arc(sx(p.x), sy(p.y), (p.r + (1 - p.life) * 1.2) * scale, 0, Math.PI * 2);
+      g.fill();
+    }
+    let cx = sx(s.x);
+    let cy = sy(s.y);
+    let k = 1; // tamaño (la caída lo encoge)
+    let rot = clamp(s.vx * 0.05, -0.4, 0.4);
+    const falling = s.freeze > 0 && T.fallKind === 'edge';
+    if (falling) {
+      const f = 1 - s.freeze / CFG.crashFreeze;
+      cx += T.fallSide * f * 3 * scale;
+      k = Math.max(0.08, 1 - f * 1.1);
+      rot += f * 9 * T.fallSide;
+    }
+    if (s.ghost > 0 && Math.floor(now / 110) % 2) g.globalAlpha = 0.35;
+    const R = CFG.r * scale * k;
+    if (s.status === 'ready') { // flechas de enseñanza: hacia dónde empuja cada reno
+      for (const r of T.rd) {
+        const d = pushDir(r.a);
+        g.strokeStyle = T.team.color;
+        g.lineWidth = 3;
+        g.setLineDash([6, 5]);
+        g.beginPath();
+        g.moveTo(cx, cy);
+        g.lineTo(cx + d.x * scale * 3.6, cy - d.y * scale * 3.6);
+        g.stroke();
+        g.setLineDash([]);
+      }
+    }
+    // el disco ES el trineo (lo que choca)
+    g.save();
+    g.translate(cx, cy);
+    g.rotate(rot);
+    g.beginPath();
+    g.arc(0, 0, R, 0, Math.PI * 2);
+    g.fillStyle = T.team.color;
+    g.fill();
+    g.lineWidth = Math.max(2, 3 * k);
+    g.strokeStyle = '#140c0c';
+    g.stroke();
+    g.beginPath();
+    g.arc(0, 0, R * 0.72, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(255,244,220,.35)';
+    g.fill();
+    g.restore();
+    emoji('🛷', cx, cy, R * 1.25, rot);
+    // renos en el borde del disco
+    for (const r of T.rd) {
+      const a = (r.a * Math.PI) / 180 + (falling ? rot : 0);
+      const rx = cx + Math.cos(a) * R * 0.98;
+      const ry = cy - Math.sin(a) * R * 0.98;
+      emoji('🦌', rx, ry, scale * k * (1.1 + r.glow * 0.5));
+      if (!falling && (s.status === 'ready' || r.glow > 0.05)) {
+        const lx = cx + Math.cos(a) * (R + scale * 1.3);
+        const ly = cy - Math.sin(a) * (R + scale * 1.3);
+        g.globalAlpha = Math.min(g.globalAlpha, s.status === 'ready' ? 1 : 0.4 + r.glow * 0.6);
+        label(short(r.name), lx, ly, T.team.color, Math.round(Math.max(11, Math.min(15, scale * 0.7))));
+        g.globalAlpha = s.ghost > 0 && Math.floor(now / 110) % 2 ? 0.35 : 1;
+      }
+    }
+    emoji(T.team.emoji, cx + R * 0.75, cy - R * 0.75, scale * 0.8 * k);
+    g.globalAlpha = 1;
+    if (falling) label('¡AAAAH!', cx, cy - scale * 1.8, '#ffc93c', 18);
+    else if (s.freeze > 0 || T.boom > 0.5) emoji('💥', cx, cy, scale * (2.6 + T.boom * 1.6));
+    if (s.status === 'done') emoji('🏁', cx, cy - R - scale, scale * 1.4);
+    if (s.status === 'dead') emoji('💀', cx, cy - R - scale, scale * 1.4);
+  }
+
+  // Barra superior: un tramo por equipo con vidas, avance y tiempo
+  function drawHud() {
+    const w = W / teams.length;
+    teams.forEach((T, i) => {
+      const s = T.s;
+      const x0 = i * w;
+      g.fillStyle = 'rgba(20,12,12,.94)';
+      g.fillRect(x0, 0, w, HUD_H);
+      g.fillStyle = T.team.color;
+      g.fillRect(x0, 0, w, 5);
+      if (i) { g.fillStyle = '#140c0c'; g.fillRect(x0 - 2, 0, 4, HUD_H); }
+      g.textBaseline = 'alphabetic';
+      g.font = '17px Bungee, Impact, sans-serif';
+      g.textAlign = 'left';
+      g.fillStyle = '#fff4dc';
+      g.fillText(`${T.team.emoji} ${T.team.name}`, x0 + 10, 26);
+      g.textAlign = 'right';
+      g.font = '16px sans-serif';
+      g.fillText('❤️'.repeat(Math.max(0, s.lives)) + '🖤'.repeat(Math.max(0, CFG.lives - s.lives)), x0 + w - 8, 26);
+      const pw = w - 96;
+      const prog = clamp(s.y / track.L, 0, 1);
+      g.fillStyle = 'rgba(255,255,255,.18)';
+      g.fillRect(x0 + 10, 35, pw, 8);
+      g.fillStyle = T.team.color;
+      g.fillRect(x0 + 10, 35, pw * prog, 8);
+      g.font = '800 14px "Bricolage Grotesque", sans-serif';
+      g.fillStyle = '#ffc93c';
+      const st = { done: '🏁 ', dead: '💀 ', out: '⏱️ ' }[s.status] || '';
+      g.fillText(st + fmtT(s.status === 'done' ? s.finishT : s.t), x0 + w - 8, 45);
+    });
+  }
+
+  // Cartel de estado final dentro de una columna
+  function columnBanner(T, x0, w) {
+    const s = T.s;
+    const prog = Math.round(100 * clamp(s.y / track.L, 0, 1));
+    const msg = { done: ['🏁 ¡EN META!', fmtT(s.finishT || 0), '#ffc93c'], dead: ['💀 ¡AL VACÍO!', `${prog}% del camino`, '#ff4d5e'], out: ['⏱️ ¡TIEMPO!', `${prog}% del camino`, '#3fa7ff'] }[s.status];
+    if (!msg) return;
+    g.fillStyle = 'rgba(20,12,12,.6)';
+    g.fillRect(x0, H * 0.36, w, H * 0.2);
+    g.textAlign = 'center';
+    g.textBaseline = 'alphabetic';
+    g.font = `${Math.round(Math.min(40, w / 8))}px Bungee, Impact, sans-serif`;
+    g.fillStyle = msg[2];
+    g.fillText(msg[0], x0 + w / 2, H * 0.45);
+    g.font = '800 19px "Bricolage Grotesque", sans-serif';
+    g.fillStyle = '#fff4dc';
+    g.fillText(msg[1], x0 + w / 2, H * 0.52);
+  }
+
+  let merged = true;
+  function render(now) {
+    if (!W) fit();
+    g.clearRect(0, 0, W, H);
+    const vis = (H - HUD_H) / scaleFor();
+    const ys = teams.map((T) => T.s.y);
+    const spread = Math.max(...ys) - Math.min(...ys);
+    // histéresis: juntos si caben de sobra, separados si uno se escapa
+    if (merged && spread > vis * 0.55) merged = false;
+    else if (!merged && spread < vis * 0.35) merged = true;
+    if (merged || teams.length === 1) {
+      const focus = ys.reduce((a, b) => a + b, 0) / ys.length;
+      drawView('all', 0, W, focus, teams, now);
+    } else {
+      const w = W / teams.length;
+      teams.forEach((T, i) => {
+        drawView(`t${i}`, i * w, w, T.s.y, [T], now);
+        columnBanner(T, i * w, w);
+        if (i) { g.fillStyle = '#140c0c'; g.fillRect(i * w - 3, HUD_H, 6, H - HUD_H); }
+      });
+    }
+    drawHud();
+    raf = requestAnimationFrame(render);
+  }
+
+  let raf = 0;
+  let timer = 0;
+  let live = 0;
+  const ro = new ResizeObserver(() => fit()); // el CSS se inyecta y carga en diferido
+
+  try {
+    // 1) explicación + calentamiento (el trineo está atado: los pedos lo mueven pero vuelve)
+    publish({ phase: 'sleigh-ready', ...common });
+    show('sleigh');
+    ctx.renderMiniScores('#slScores');
+    $('#slCount').textContent = '';
+    ro.observe($('#slStage'));
+    fit();
+    let lastT = performance.now();
+    let acc = 0;
+    timer = setInterval(() => {
+      const now = performance.now();
+      acc += Math.min(0.25, (now - lastT) / 1000);
+      lastT = now;
+      while (acc >= CFG.dt) { physics(CFG.dt); acc -= CFG.dt; }
+    }, 1000 / 60);
+    raf = requestAnimationFrame(render);
+    $('#slInfo').innerHTML = `<h3>🦌💨 ¡Cada uno es un reno!</h3>
+      <p><b>Mantén pulsado</b> tu botón = pedo que empuja el trineo <b>hacia el lado contrario</b> a tu reno. Más rato, más empuje… y más gases gastados.</p>
+      <p>⬆️ Los de atrás aceleran · ⬇️ los de delante frenan · ↔️ los de los lados giran. Ojo: <b>resbala</b>.</p>
+      <p>🏔️ Los bordes son <b>cornisas</b>: si os salís, al vacío. Esquivad 🎄 ⛄ 🎁. <b>3 vidas</b>.</p>
+      <p class="sl-try">📱 ¡Probad ya vuestros pedos! (no cuenta)</p>`;
+    $('#slInfo').classList.add('on');
+    gsap.fromTo('#slInfo', { y: 40, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5 });
+    speak(sleighTutorial().join(' '));
+    await wait(32000);
+    if (!isRunning()) return;
+
+    // 2) cuenta atrás
+    $('#slInfo').classList.remove('on');
+    for (const n of ['3', '2', '1']) {
+      $('#slCount').textContent = n;
+      gsap.fromTo('#slCount', { scale: 2.5, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.35, ease: 'back.out(2)' });
+      sfx.tickHard();
+      await sleep(850);
+      if (!isRunning()) return;
+    }
+    for (const T of teams) {
+      Object.assign(T.s, { x: T.s.x0, y: 0, vx: 0, vy: 0, status: 'play', fartT: 0 });
+      T.rd.forEach((r) => { stopFart(r); r.gas = 1; r.pend = 0; r.next = 0; });
+      Object.keys(T.farts).forEach((k) => { T.farts[k] = 0; });
+    }
+    $('#slCount').textContent = '¡YA!';
+    gsap.fromTo('#slCount', { scale: 3, opacity: 1 }, { scale: 1, opacity: 0, duration: 1.2, ease: 'power2.out' });
+    sfx.go();
+    publish({ phase: 'sleigh-play', ...common });
+    say(sleighGo(), true);
+
+    // 3) carrera
+    const pushLive = () => net.set(`${base}/sleighLive`, Object.fromEntries(teams.map((T) => [`t${T.ti}`, {
+      l: T.s.lives, p: Math.round((1000 * T.s.y) / track.L) / 1000, st: T.s.status, f: T.s.freeze > 0 ? 1 : 0, t: Math.round(T.s.t * 10) / 10,
+    }])));
+    live = setInterval(pushLive, 300);
+    await new Promise((res) => {
+      setSkip(res);
+      const chk = setInterval(() => {
+        if (!isRunning() || teams.every((T) => T.s.status !== 'play')) { clearInterval(chk); res(); }
+      }, 200);
+    });
+    setSkip(null);
+    for (const T of teams) { if (T.s.status === 'play') T.s.status = 'out'; T.rd.forEach(stopFart); }
+    pushLive();
+    clearInterval(live);
+    await sleep(2500);
+    if (!isRunning()) return;
+
+    // 4) resumen
+    clearInterval(timer);
+    cancelAnimationFrame(raf);
+    const results = {};
+    const awards = [];
+    const farts = {};
+    for (const T of teams) {
+      const pts = sleighPoints(T.s, track);
+      addScore(T.ti, pts);
+      results[`t${T.ti}`] = { ti: T.ti, pts, st: T.s.status, pct: Math.round(100 * clamp(T.s.y / track.L, 0, 1)), time: T.s.finishT ? Math.round(T.s.finishT * 10) / 10 : null, lives: T.s.lives, crashes: T.s.crashes.length };
+      for (const [pid, sec] of Object.entries(T.farts)) farts[pid] = Math.round(sec * 10) / 10;
+      sleighAwards(T.members, farts, T.blame).forEach((a) => awards.push({ ...a, ti: T.ti }));
+    }
+    const ranked = [...teams].sort((a, b) => results[`t${b.ti}`].pts - results[`t${a.ti}`].pts);
+    const anyDone = teams.some((T) => T.s.status === 'done');
+    const joke = sleighFinalLine(ranked[0].team.name, anyDone);
+    publish({ phase: 'sleigh-summary', turnId, results, awards, farts, joke });
+    show('sleighSummary');
+    const secs = (v) => `${String(v || 0).replace('.', ',')} s`;
+    $('#slCards').style.setProperty('--n', teams.length);
+    $('#slCards').innerHTML = ranked.map((T) => {
+      const r = results[`t${T.ti}`];
+      const head = r.st === 'done' ? `🏁 En meta · ${fmtT(r.time)}` : r.st === 'dead' ? `💀 Al vacío al ${r.pct}%` : `⏱️ Se acabó el tiempo · ${r.pct}%`;
+      const aw = awards.filter((a) => a.ti === T.ti).map((a) => `<li><span>${a.icon}</span><b>${esc(a.title)}</b> ${esc(T.members.find((m) => m.pid === a.pid)?.name || '')}</li>`).join('');
+      const fl = [...T.members].sort((a, b) => (farts[b.pid] || 0) - (farts[a.pid] || 0)).map((m) => `<span>🦌 ${esc(m.name)} <b>${secs(farts[m.pid])}</b> 💨</span>`).join('');
+      return `<div class="sl-card" style="--c:${T.team.color}">
+        <h3>${T.team.emoji} ${esc(T.team.name)}</h3>
+        <p class="sl-res">${head}</p>
+        <p class="sl-meta">${'❤️'.repeat(r.lives)}${'🖤'.repeat(CFG.lives - r.lives)} · 💥 ${r.crashes} choque${r.crashes === 1 ? '' : 's'}</p>
+        <div class="sl-pts"><span data-v="${r.pts}">0</span><small>puntos</small></div>
+        <ul class="sl-aw">${aw}</ul>
+        <div class="sl-farts">${fl}</div>
+      </div>`;
+    }).join('');
+    document.querySelectorAll('.sl-pts span').forEach((el, k) => {
+      const o = { v: 0 };
+      gsap.to(o, { v: Number(el.dataset.v), duration: 1.4, delay: 0.3 + k * 0.2, onUpdate: () => { el.textContent = Math.round(o.v); } });
+    });
+    gsap.from('.sl-card', { y: 80, opacity: 0, rotation: () => gsap.utils.random(-5, 5), stagger: 0.15, duration: 0.6, ease: 'back.out(1.8)' });
+    ctx.showJoke('#slSumJoke', [joke, ...awards.slice(0, teams.length > 2 ? 1 : 2).map((a) => a.line)]);
+    if (anyDone) window.confetti?.({ particleCount: 160, spread: 100, origin: { y: 0.5 } });
+    await wait(16000);
+  } finally {
+    setSkip(null);
+    clearInterval(timer);
+    clearInterval(live);
+    cancelAnimationFrame(raf);
+    ro.disconnect();
+    teams.forEach((T) => T.rd.forEach(stopFart));
+    unsub?.();
+  }
+}
