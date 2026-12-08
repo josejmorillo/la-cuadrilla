@@ -1,7 +1,8 @@
 // Mando de la ronda de música: el móvil es el instrumento. Muestra la partitura propia (notas que caen),
 // suena al tocar y manda cada toque con la hora común (ms desde startAt) a rooms/R/music/turnId/pid.
 import { TEAMS, esc } from './common.js';
-import { songFor, buildChart, instById, createClock, calibrate, beatAt, beatMs, songEndMs, WIN, verdict } from './music-core.js';
+import { songFor, buildChart, instById, createClock, calibrate, judgeTap, beatAt, beatMs, songEndMs, WIN, verdict } from './music-core.js';
+import { tapLabel } from './jokes-music.js';
 import { createMusicAudio } from './music-audio.js';
 
 const $ = (s) => document.querySelector(s);
@@ -23,6 +24,8 @@ export function renderMusicPhase({ state, pid, me, net, base, msg, view }) {
   const key = `${state.phase}|${state.turnId || ''}`;
   if (state.phase !== 'music-ready' && state.phase !== 'music-play') stopMusicPad();
   switch (state.phase) {
+    case 'music-howto':
+      return msg('🎓', 'Mira la pantalla', 'El presentador os explica cómo se toca esto. Despacito, que hay niveles.');
     case 'music-team':
       return msg(t.emoji, `Turno de ${t.name}`, mine ? '¡Os toca tocar! Preparad los dedos 🎶' : 'Os toca escuchar… y juzgar 😈');
     case 'music-ready':
@@ -67,12 +70,13 @@ function readyPad(state, pid, inst, key, net) {
   clock ??= createClock(net);
   header(inst, 'Tu instrumento');
   $('#mpStatus').innerHTML = `<ol class="mp-steps">
-    <li>🔥 <b>Calentamiento</b>: todos en cada golpe</li>
+    <li>🔥 <b>Calentamiento</b> (${songFor(state.fast).warm} golpes, no puntúa): todos en cada golpe</li>
     <li>🎵 <b>Estrofa</b>: ${esc(inst.descA)}</li>
     <li>🚀 <b>Estribillo</b>: ${esc(inst.descB)}</li>
     <li>🌟 <b>¡TODOS!</b>: un golpe todos a la vez</li></ol>
-    <small>🔊 Sube el volumen (y quita el modo silencio). Toca abajo para probar.</small>`;
+    <small>🎯 Toca cuando la bola esté <b>dentro del aro</b>: cuanto más centrada, más puntos.<br>🔊 Sube el volumen (y quita el modo silencio). Toca abajo para probar.</small>`;
   $('#mpJudge').textContent = '';
+  $('#mpOver').className = 'mp-over';
   const zone = $('#mpZone');
   const cv = $('#mpCanvas');
   cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
@@ -98,6 +102,7 @@ function playPad(state, pid, inst, key, net, base) {
   let n = 0;
   let calib = null;
   let raf = 0;
+  let burst = null;
   const warmEnd = chart.filter((x) => x.warm).pop()?.t ?? 0;
   const end = songEndMs(song) + 800;
   const zone = $('#mpZone');
@@ -116,15 +121,14 @@ function playPad(state, pid, inst, key, net, base) {
     if (t < beatAt(song, -song.warm) - 600 || t > end) return;
     taps.push(t);
     net.set(`${path}/k${String(n++).padStart(4, '0')}`, t);
-    if (calib !== null) {
-      const adj = t - calib;
-      const near = chart.filter((x) => !x.warm).reduce((b, x) => (Math.abs(x.t - adj) < Math.abs(b - adj) ? x.t : b), Infinity);
-      const e2 = Math.abs(near - adj);
-      const [txt, cls] = e2 <= WIN.perfect ? ['¡PERFECTO!', 'p'] : e2 <= WIN.good ? ['¡BIEN!', 'g'] : e2 <= WIN.ok ? ['CERCA', 'o'] : ['✖ FUERA', 'x'];
+    if (calib !== null && t > warmEnd + 200) {
+      const j = judgeTap(chart, t - calib);
+      const txt = j.note?.all && j.grade !== 'x' ? '¡TODOS! 🌟' : tapLabel(j.grade);
+      burst = { at: performance.now(), grade: j.grade };
       judgeEl.textContent = txt;
-      judgeEl.className = `mp-judge ${cls}`;
-      window.gsap.fromTo(judgeEl, { scale: 1.4, opacity: 1 }, { scale: 1, opacity: 0.85, duration: 0.25 });
-    }
+      judgeEl.className = `mp-judge ${j.grade}`;
+      window.gsap.fromTo(judgeEl, { scale: 1.5, opacity: 1, rotation: j.grade === 'x' ? -6 : 0 }, { scale: 1, opacity: 0.9, rotation: 0, duration: 0.3, ease: 'back.out(2)' });
+    } else burst = { at: performance.now(), grade: 'w' };
   };
   const unlock = () => getAudio();
   zone.addEventListener('pointerdown', onTap);
@@ -132,15 +136,25 @@ function playPad(state, pid, inst, key, net, base) {
 
   let lastStatus = '';
   const status = (txt) => { if (txt !== lastStatus) { lastStatus = txt; $('#mpStatus').innerHTML = txt; } };
+  const overEl = $('#mpOver');
+  let lastOver = '';
+  const over = (html) => {
+    if (html === lastOver) return;
+    lastOver = html;
+    overEl.innerHTML = html;
+    overEl.className = html ? 'mp-over on' : 'mp-over';
+    const big = overEl.querySelector('big');
+    if (big) window.gsap.fromTo(big, { scale: 1.6 }, { scale: 1, duration: 0.25 });
+  };
   const frame = () => {
     const t = clock.now() - startAt;
     const b = t / beatMs(song) - song.warm - song.countIn;
     if (calib === null && t > warmEnd + 350) calib = calibrate(chart, taps);
-    if (b < -song.warm) status(`<b class="mp-big">${Math.ceil(-song.warm - b)}</b>¡Preparados!`);
-    else if (b < 0) status(`<b class="mp-big">${Math.floor(b + song.warm) + 1}/${song.warm}</b>🔥 Calentamiento: ¡todos en cada golpe!`);
-    else if (b < song.end) status(b < song.bStart ? `🎵 Estrofa: ${esc(inst.descA)}` : `🚀 Estribillo: ${esc(inst.descB)}`);
-    else status('🎉 ¡Fin! Mira la pantalla');
-    drawLane(cv, chart, t, taps, inst);
+    if (b < -song.warm) { status('🎯 Toca cuando la bola esté en el aro'); over(`<b>¡PREPARADOS!</b><big>${Math.ceil(-song.warm - b)}</big>`); }
+    else if (b < 0) { status('🔥 Calentamiento: ¡todos en cada golpe!'); over(`<b>🔥 CALENTAMIENTO</b><small>no puntúa</small><big>${Math.ceil(-b)}</big><small>golpes para empezar</small>`); }
+    else if (b < song.end) { status(b < song.bStart ? `🎵 Estrofa: ${esc(inst.descA)}` : `🚀 Estribillo: ${esc(inst.descB)}`); over(b < 1.2 ? '<b class="go">¡AHORA SÍ!</b>' : ''); }
+    else { status('🎉 ¡Fin! Mira la pantalla'); over(''); }
+    drawLane(cv, chart, t, taps, burst);
     if (t < end + 2000) raf = requestAnimationFrame(frame);
   };
   frame();
@@ -152,35 +166,61 @@ function playPad(state, pid, inst, key, net, base) {
   };
 }
 
-function drawLane(cv, chart, t, taps, inst) {
+const GRADE_COLOR = { p: '#ffc93c', g: '#4ee38a', o: '#9ad1ff', x: '#ff5964', w: '#fff4dc' };
+
+// Carril vertical: las bolas caen hasta el aro dorado; el aro se ilumina cuando la bola está dentro
+// y estalla con el color de la valoración al tocar.
+function drawLane(cv, chart, t, taps, burst) {
   const dpr = window.devicePixelRatio || 1;
   const r = cv.getBoundingClientRect();
   if (cv.width !== Math.round(r.width * dpr)) { cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); }
   const g = cv.getContext('2d');
   const W = cv.width; const H = cv.height;
   const AHEAD = 2200;
-  const hy = H * 0.84;
+  const hy = H * 0.8;
   const py = hy / AHEAD;
   const Y = (ms) => hy - (ms - t) * py;
+  const cx = W / 2;
   g.clearRect(0, 0, W, H);
   const team = getComputedStyle(document.body).getPropertyValue('--team').trim() || '#ffc93c';
   const R = Math.min(W * 0.11, 30 * dpr);
+  const RR = R * 1.35;
+  // guía y aro
+  g.fillStyle = 'rgba(255,244,220,.08)';
+  g.fillRect(cx - RR, 0, RR * 2, H);
+  let near = Infinity;
+  for (const n of chart) if (Math.abs(n.t - t) < Math.abs(near)) near = n.t - t;
+  const glow = Math.max(0, 1 - Math.abs(near) / (WIN.good * 1.6));
+  g.beginPath(); g.arc(cx, hy, RR, 0, Math.PI * 2);
+  g.fillStyle = `rgba(255,201,60,${0.1 + 0.55 * glow})`; g.fill();
+  g.lineWidth = (5 + 5 * glow) * dpr; g.strokeStyle = '#ffc93c'; g.stroke();
   for (const nt of chart) {
     const y = Y(nt.t);
-    if (y < -R || y > H + R) continue;
-    g.globalAlpha = nt.t < t - 120 ? 0.25 : 1;
-    g.beginPath();
-    g.arc(W / 2, y, nt.all ? R * 1.25 : nt.warm ? R * 0.7 : R, 0, Math.PI * 2);
-    g.fillStyle = nt.all ? '#ffc93c' : nt.warm ? '#fff4dc' : team;
+    if (y < -R * 2 || y > H + R * 2) continue;
+    g.globalAlpha = nt.t < t - 120 ? 0.22 : 1;
+    if (nt.all) {
+      g.beginPath();
+      for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + (k * Math.PI) / 5; const rr = k % 2 ? R * 0.7 : R * 1.6; g.lineTo(cx + rr * Math.cos(a), y + rr * Math.sin(a)); }
+      g.closePath();
+      g.fillStyle = '#ffc93c';
+    } else {
+      g.beginPath();
+      g.arc(cx, y, nt.warm ? R * 0.7 : R, 0, Math.PI * 2);
+      g.fillStyle = nt.warm ? '#fff4dc' : team;
+    }
     g.fill();
     g.lineWidth = 4 * dpr;
     g.strokeStyle = '#140c0c';
     g.stroke();
-    if (nt.all) { g.fillStyle = '#140c0c'; g.font = `${R}px serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('🌟', W / 2, y); }
   }
   g.globalAlpha = 1;
-  g.fillStyle = 'rgba(255,255,255,.7)';
-  for (const tp of taps) { const y = Y(tp); if (y > 0 && y < H) g.fillRect(W * 0.2, y - 2 * dpr, W * 0.6, 4 * dpr); }
-  g.fillStyle = '#ffc93c';
-  g.fillRect(0, hy - 4 * dpr, W, 8 * dpr);
+  g.fillStyle = 'rgba(255,255,255,.6)';
+  for (const tp of taps) { const y = Y(tp); if (y > 0 && y < H) g.fillRect(cx - RR * 1.6, y - 2 * dpr, RR * 3.2, 4 * dpr); }
+  if (burst) {
+    const age = (performance.now() - burst.at) / 350;
+    if (age < 1) {
+      g.beginPath(); g.arc(cx, hy, RR * (1 + age * 1.8), 0, Math.PI * 2);
+      g.lineWidth = 8 * dpr * (1 - age); g.strokeStyle = GRADE_COLOR[burst.grade] || '#fff'; g.stroke();
+    }
+  }
 }

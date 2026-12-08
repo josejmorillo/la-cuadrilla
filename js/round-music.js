@@ -3,9 +3,9 @@
 // sonido) y pinta los carriles de todos. Los móviles mandan sus toques con hora común (ver music-core.js).
 // Al final: repetición "así habéis sonado" con sus toques reales, puntuación y premios irónicos.
 import { TEAMS, esc } from './common.js';
-import { songFor, buildChart, assignParts, instById, createClock, beatAt, beatMs, songEndMs, judge, teamPoints, verdict } from './music-core.js';
+import { songFor, buildChart, assignParts, instById, createClock, beatAt, beatMs, songEndMs, judge, judgeTap, calibrate, teamPoints, verdict, WIN } from './music-core.js';
 import { createMusicAudio } from './music-audio.js';
-import { musicAwards, musicTeamJoke, replayJoke } from './jokes-music.js';
+import { musicAwards, musicTeamJoke, replayJoke, tapLabel, TUTORIAL } from './jokes-music.js';
 
 let audio = null;
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -21,6 +21,7 @@ export async function roundMusic(ctx) {
   audio.resume();
 
   try {
+    await tutorial(ctx);
     for (let ti = 0; ti < ctx.settings.teams && isRunning(); ti++) {
       const members = activePlayers().filter(([, p]) => p.team === ti).sort((a, b) => (a[1].joinedAt || 0) - (b[1].joinedAt || 0));
       if (!members.length) continue;
@@ -43,7 +44,8 @@ export async function roundMusic(ctx) {
       $('#musicTeam').innerHTML = `<span class="chip" style="--c:${team.color}">${team.emoji} ${esc(team.name)}</span> <span class="turn-n">🎵 ${esc(song.title)}</span>`;
       $('#musicLyric').textContent = '';
       $('#musicJoke').innerHTML = '';
-      $('#musicInfo').innerHTML = '📱 Mirad el móvil: ahí está vuestro instrumento.<br>1️⃣ Calentamiento: <b>¡todos en cada golpe!</b> &nbsp; 2️⃣ Cada uno lo suyo &nbsp; 🌟 = <b>¡TODOS!</b>';
+      $('#musicOver').className = 'music-over';
+      $('#musicInfo').innerHTML = `📱 Mirad el móvil: ahí está vuestro instrumento.<br>1️⃣ Calentamiento: <b>${song.warm} golpes todos juntos</b> (no puntúa) &nbsp; 2️⃣ Cada uno lo suyo &nbsp; 🌟 = <b>¡TODOS!</b>`;
       $('#musicInfo').classList.add('on');
       const lanes = createLanes($('#musicLanes'), rows, team.color, song);
       lanes.draw(-beatAt(song, 0), {});
@@ -58,19 +60,32 @@ export async function roundMusic(ctx) {
       publish({ phase: 'music-play', ...common, startAt });
       const play = audio.playSong(song, startAt - clock.now());
       const taps = Object.fromEntries(ids.map((id) => [id, []]));
+      const seen = Object.fromEntries(ids.map((id) => [id, new Set()]));
+      const calibs = {};
+      const warmEnd = beatAt(song, 0);
       const unsub = net.onValue(`${base}/music/${turnId}`, (v) => {
-        for (const id of ids) {
-          const list = Object.values(v?.[id] || {}).map(Number).sort((a, b) => a - b);
-          if (list.length > taps[id].length) lanes.flash(id);
-          taps[id] = list;
+        for (const r of rows) {
+          const raw = Object.entries(v?.[r.id] || {});
+          const fresh = raw.filter(([k]) => !seen[r.id].has(k));
+          if (!fresh.length) continue;
+          fresh.forEach(([k]) => seen[r.id].add(k));
+          taps[r.id] = raw.map(([, x]) => Number(x)).sort((a, b) => a - b);
+          lanes.flash(r.id);
+          // valoración en directo en el proyector (cuando ya se conoce el desfase del jugador)
+          const last = Math.max(...fresh.map(([, x]) => Number(x)));
+          if (calibs[r.id] != null && last > warmEnd - 300) {
+            const j = judgeTap(r.chart, last - calibs[r.id]);
+            lanes.judge(r.id, j.note?.all && j.grade !== 'x' ? '¡TODOS!' : tapLabel(j.grade), j.grade);
+          }
         }
       });
       const stopBots = scheduleBots(ctx, clock, song, rows, startAt, turnId);
-      const lyric = lyricUpdater($('#musicLyric'), song);
+      const lyric = stageUpdater($('#musicLyric'), $('#musicOver'), song);
       const endT = songEndMs(song) + 700;
       ctx.setSkip(null); // Espacio no corta la actuación (N sí: siguiente ronda)
       await loop(() => {
         const t = clock.now() - startAt;
+        if (t > warmEnd - beatMs(song) + 250) for (const r of rows) calibs[r.id] ??= calibrate(r.chart, taps[r.id]);
         lanes.draw(t, taps);
         lyric(t);
         return t > endT || !isRunning();
@@ -88,6 +103,7 @@ export async function roundMusic(ctx) {
       // 4) repetición: "así habéis sonado"
       const rj = replayJoke();
       publish({ phase: 'music-replay', ...common, joke: rj });
+      $('#musicOver').className = 'music-over';
       $('#musicLyric').textContent = '🔁 ASÍ HABÉIS SONADO';
       $('#musicJoke').innerHTML = '';
       ctx.showJoke('#musicJoke', [rj]);
@@ -104,7 +120,12 @@ export async function roundMusic(ctx) {
         const t = clock.now() - rStart + beatAt(song, from);
         for (const r of rows) {
           const n = fixed[r.id].filter((x) => x <= t).length;
-          if (n > flashed[r.id]) { flashed[r.id] = n; lanes.flash(r.id); }
+          if (n > flashed[r.id]) {
+            flashed[r.id] = n;
+            lanes.flash(r.id);
+            const j = judgeTap(r.chart, fixed[r.id][n - 1]);
+            lanes.judge(r.id, tapLabel(j.grade), j.grade);
+          }
         }
         lanes.draw(t, fixed, { replay: true });
         return t > songEndMs(song) + 600 || !isRunning();
@@ -149,28 +170,95 @@ function loop(step) {
   });
 }
 
-function lyricUpdater(el, song) {
+// Letra (abajo) y rótulo superpuesto: "¡Preparados!" y "Calentamiento (no puntúa) · empieza en N".
+function stageUpdater(el, over, song) {
   let last = '';
+  let lastOver = '';
   return (t) => {
     const b = t / beatMs(song) - song.warm - song.countIn;
-    let txt;
-    if (b < -song.warm) txt = `¡Preparados! ${Math.ceil(-song.warm - b)}…`;
-    else if (b < 0) txt = `🔥 CALENTAMIENTO · ¡TODOS EN CADA GOLPE! ${Math.floor(b + song.warm) + 1}/${song.warm}`;
-    else if (b >= song.end) txt = '🎉 ¡FIN!';
+    let txt = '';
+    let ov = '';
+    if (b < -song.warm) ov = `<b>¡PREPARADOS!</b><big>${Math.ceil(-song.warm - b)}</big><small>Primero, calentamiento: todos en cada golpe</small>`;
+    else if (b < 0) {
+      ov = `<b>🔥 CALENTAMIENTO · NO PUNTÚA</b><span>¡Todos en cada golpe!</span><big>${Math.ceil(-b)}</big><small>golpes para empezar de verdad</small>`;
+      txt = 'Calentad, que aún no cuenta…';
+    } else if (b >= song.end) txt = '🎉 ¡FIN!';
     else txt = (song.lyrics.find(([a, z]) => b >= a - 0.5 && b < z - 0.5) || [, , ''])[2];
+    if (b >= -0.5 && b < 1.2) ov = '<b class="go">¡AHORA SÍ! 🎵</b>';
     if (txt !== last) {
       last = txt;
       el.textContent = txt;
       window.gsap.fromTo(el, { scale: 1.12 }, { scale: 1, duration: 0.25 });
     }
+    if (ov !== lastOver) {
+      const num = (x) => x.replace(/<big>.*<\/big>/, '');
+      const sameFrame = num(ov) === num(lastOver);
+      lastOver = ov;
+      over.innerHTML = ov;
+      over.className = ov ? 'music-over on' : 'music-over';
+      const big = over.querySelector('big');
+      if (big) window.gsap.fromTo(big, { scale: 1.6, opacity: 0.4 }, { scale: 1, opacity: 1, duration: 0.3 });
+      if (!sameFrame && ov) window.gsap.fromTo(over, { y: -20, opacity: 0 }, { y: 0, opacity: 1, duration: 0.3 });
+    }
   };
 }
 
-// Carriles en la pantalla: una fila por músico, notas que viajan de derecha a izquierda hasta la línea dorada.
+// Explicación con demo (una vez por ronda): carril del presentador, un perfecto, un desastre y una estrella.
+async function tutorial(ctx) {
+  const { $, show, publish, wait, speak, isRunning } = ctx;
+  if (!isRunning()) return;
+  publish({ phase: 'music-howto' });
+  show('music');
+  ctx.renderMiniScores('#musicScores');
+  $('#musicTeam').innerHTML = '<span class="turn-n">🎓 Cómo se toca esto</span>';
+  $('#musicLyric').textContent = '';
+  $('#musicJoke').innerHTML = '';
+  $('#musicOver').className = 'music-over';
+  const demo = { bpm: 104, warm: 0, countIn: 0, end: 999 };
+  const bms = beatMs(demo);
+  const chart = [];
+  for (let b = 3; b < 400; b += 2) chart.push({ b, t: b * bms });
+  const row = { id: 'demo', name: 'El presentador', inst: 'pandereta', chart };
+  const lanes = createLanes($('#musicLanes'), [row], '#ff4d5e', demo);
+  const taps = { demo: [] };
+  const t0 = performance.now();
+  const now = () => performance.now() - t0;
+  const timers = [];
+  let running = true;
+  const tapAt = (tm, label = null) => timers.push(setTimeout(() => {
+    taps.demo.push(tm);
+    audio.hit('pandereta');
+    lanes.flash('demo');
+    const j = judgeTap(chart, tm);
+    lanes.judge('demo', label || tapLabel(j.grade), j.grade);
+  }, Math.max(0, tm - now())));
+  const nextNote = (after) => chart.findIndex((n) => n.t > now() + after);
+  loop(() => { lanes.draw(now(), taps); return !running; });
+  for (const step of TUTORIAL) {
+    if (!isRunning()) break;
+    $('#musicInfo').textContent = step.text;
+    $('#musicInfo').classList.add('on');
+    window.gsap.fromTo('#musicInfo', { y: 30, opacity: 0 }, { y: 0, opacity: 1, duration: 0.35 });
+    speak(step.text);
+    const k = nextNote(700);
+    if (step.act === 'perfect') { tapAt(chart[k].t); tapAt(chart[k + 1].t); }
+    if (step.act === 'bad') { tapAt(chart[k].t + 290); tapAt(chart[k + 1].t - 260); tapAt(chart[k + 1].t + 520); tapAt(chart[k + 1].t + 640); }
+    if (step.act === 'star') { const n = chart[nextNote(1600)]; n.all = true; tapAt(n.t, '¡TODOS!'); }
+    await wait(Math.max(3400, step.text.length * 72));
+  }
+  running = false;
+  timers.forEach(clearTimeout);
+  $('#musicInfo').classList.remove('on');
+}
+
+// Carriles en la pantalla: una fila por músico; las notas viajan de derecha a izquierda hasta el aro dorado.
+// El aro se ilumina cuando la nota está dentro (¡ahora!) y estalla con el color de la valoración al tocar.
+const GRADE_COLOR = { p: '#ffc93c', g: '#4ee38a', o: '#9ad1ff', x: '#ff5964' };
 function createLanes(canvas, rows, color, song) {
   const AHEAD = 2600;
   const BEHIND = 700;
   const flashes = {};
+  const labels = {};
   const icons = rows.map((r) => instById(r.inst));
   const fit = () => {
     const dpr = window.devicePixelRatio || 1;
@@ -185,18 +273,19 @@ function createLanes(canvas, rows, color, song) {
   }
   return {
     flash(id) { flashes[id] = performance.now(); },
+    judge(id, txt, grade) { labels[id] = { txt, grade, at: performance.now() }; },
     draw(t, taps, { replay = false } = {}) {
       const dpr = fit();
       const g = canvas.getContext('2d');
       const W = canvas.width; const H = canvas.height;
+      const nowP = performance.now();
       g.clearRect(0, 0, W, H);
       const labelW = Math.min(W * 0.24, 330 * dpr);
-      const hx = labelW + (W - labelW) * 0.1;
+      const hx = labelW + (W - labelW) * 0.12;
       const px = (W - hx) / AHEAD;
-      const rh = Math.min(H / rows.length, 140 * dpr);
+      const rh = Math.min(H / rows.length, 150 * dpr);
       const top = (H - rh * rows.length) / 2;
       const X = (ms) => hx + (ms - t) * px;
-      // compases y pulsos
       const bms = beatMs(song);
       const first = Math.floor((t - BEHIND) / bms); const lastB = Math.ceil((t + AHEAD) / bms);
       for (let k = first; k <= lastB; k++) {
@@ -208,13 +297,15 @@ function createLanes(canvas, rows, color, song) {
       }
       rows.forEach((r, k) => {
         const y = top + k * rh; const cy = y + rh / 2;
+        const R = Math.min(rh * 0.2, 26 * dpr);
         g.fillStyle = k % 2 ? 'rgba(0,0,0,.22)' : 'rgba(0,0,0,.36)';
         g.fillRect(0, y + 2 * dpr, W, rh - 4 * dpr);
-        const fl = Math.max(0, 1 - (performance.now() - (flashes[r.id] || 0)) / 220);
-        if (fl > 0) { g.fillStyle = `rgba(255,201,60,${0.35 * fl})`; g.fillRect(0, y + 2 * dpr, W, rh - 4 * dpr); }
+        const fl = Math.max(0, 1 - (nowP - (flashes[r.id] || 0)) / 220);
+        if (fl > 0) { g.fillStyle = `rgba(255,201,60,${0.25 * fl})`; g.fillRect(0, y + 2 * dpr, W, rh - 4 * dpr); }
         // etiqueta
+        g.textAlign = 'left';
         g.textBaseline = 'middle';
-        g.font = `${rh * 0.5}px serif`;
+        g.font = `${Math.min(rh * 0.5, 64 * dpr)}px serif`;
         g.fillText(icons[k].emoji, 14 * dpr, cy);
         g.fillStyle = '#fff4dc';
         g.font = `800 ${Math.min(rh * 0.3, 34 * dpr)}px 'Bricolage Grotesque', sans-serif`;
@@ -222,13 +313,20 @@ function createLanes(canvas, rows, color, song) {
         g.fillStyle = 'rgba(255,244,220,.6)';
         g.font = `${Math.min(rh * 0.18, 20 * dpr)}px 'Bricolage Grotesque', sans-serif`;
         g.fillText(icons[k].name, 14 * dpr + rh * 0.62, cy + rh * 0.2, labelW - rh * 0.7);
+        // aro: se llena cuanto más cerca está la próxima nota
+        let near = Infinity;
+        for (const n of r.chart) if (Math.abs(n.t - t) < Math.abs(near)) near = n.t - t;
+        const glow = Math.max(0, 1 - Math.abs(near) / (WIN.good * 1.6));
+        const RR = R * 1.3;
+        g.beginPath(); g.arc(hx, cy, RR, 0, Math.PI * 2);
+        g.fillStyle = `rgba(255,201,60,${0.08 + 0.5 * glow})`; g.fill();
+        g.lineWidth = (4 + 4 * glow) * dpr; g.strokeStyle = '#ffc93c'; g.stroke();
         // notas
-        const R = rh * 0.2;
         for (const n of r.chart) {
           const x = X(n.t);
           if (x < labelW - R || x > W + R) continue;
           const past = n.t < t - 120;
-          g.globalAlpha = past ? 0.25 : 1;
+          g.globalAlpha = past ? 0.22 : 1;
           if (n.all) {
             star(g, x, cy, R * 1.6); g.fillStyle = '#ffc93c'; g.fill(); g.lineWidth = 3 * dpr; g.strokeStyle = '#140c0c'; g.stroke();
           } else {
@@ -244,11 +342,25 @@ function createLanes(canvas, rows, color, song) {
           if (x < labelW || x > W) continue;
           g.fillRect(x - 2 * dpr, cy - rh * 0.36, 4 * dpr, rh * 0.72);
         }
+        // valoración: estallido del aro + rótulo que sube y se desvanece
+        const lb = labels[r.id];
+        const age = lb ? (nowP - lb.at) / 900 : 1;
+        if (lb && age < 1) {
+          const c = GRADE_COLOR[lb.grade] || '#fff';
+          if (age < 0.4) {
+            g.beginPath(); g.arc(hx, cy, RR * (1 + age * 2.2), 0, Math.PI * 2);
+            g.lineWidth = 6 * dpr * (1 - age / 0.4); g.strokeStyle = c; g.stroke();
+          }
+          g.globalAlpha = 1 - age * age;
+          g.font = `${Math.min(rh * 0.3, 36 * dpr)}px Bungee, Impact, sans-serif`;
+          g.textAlign = 'left';
+          g.lineWidth = 6 * dpr; g.strokeStyle = '#140c0c';
+          const ty = cy - rh * 0.22 - age * rh * 0.25;
+          g.strokeText(lb.txt, hx + RR + 10 * dpr, ty);
+          g.fillStyle = c; g.fillText(lb.txt, hx + RR + 10 * dpr, ty);
+          g.globalAlpha = 1;
+        }
       });
-      // línea de golpe (late con el pulso)
-      const ph = ((t % bms) + bms) % bms / bms;
-      g.fillStyle = '#ffc93c';
-      g.fillRect(hx - (2 + 4 * Math.max(0, 1 - ph * 4)) * dpr, top - 8 * dpr, (4 + 8 * Math.max(0, 1 - ph * 4)) * dpr, rh * rows.length + 16 * dpr);
     },
   };
 }
@@ -287,6 +399,7 @@ function showSummary(ctx, team, stats, awards, pts, tuttiOk, tuttiN) {
   $('#msTutti').textContent = `🌟 ¡TODOS! a la vez: ${tuttiOk}/${tuttiN}`;
   $('#msJoke').innerHTML = '';
   $('#msCards').style.setProperty('--n', stats.length);
+  $('#msCards').classList.toggle('rows', stats.length > 3);
   $('#msCards').innerHTML = [...stats].sort((a, b) => b.acc - a.acc).map((s) => {
     const inst = instById(s.inst);
     const pct = Math.round(s.acc * 100);

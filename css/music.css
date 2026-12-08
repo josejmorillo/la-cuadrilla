@@ -50,3 +50,31 @@
 .mp-zone { align-self: stretch; height: 30vh; min-height: 140px; font-family: var(--display); font-size: 2.6rem; color: var(--ink);
   background: var(--team, var(--gold)); border: 6px solid var(--ink); border-radius: 22px; box-shadow: 0 8px 0 var(--ink); touch-action: none; }
 .mp-zone:active { transform: translateY(5px); box-shadow: 0 3px 0 var(--ink); }
+
+/* rótulos superpuestos: preparados / calentamiento (no puntúa) / ¡ahora sí! */
+.music-over { position: absolute; right: 2%; bottom: 4%; display: none; align-items: center; gap: .6em; pointer-events: none; max-width: 70%;
+  background: rgba(20, 12, 12, .85); border: 4px solid var(--gold); border-radius: 16px; padding: .25em 1em; box-shadow: 6px 6px 0 var(--ink); }
+.music-over.on { display: flex; }
+.music-over b { font-family: var(--display); font-weight: 400; color: var(--gold); font-size: clamp(1rem, 1.9vw, 2.2rem); white-space: nowrap; }
+.music-over b.go { color: #4ee38a; font-size: clamp(1.4rem, 3vw, 3.4rem); }
+.music-over span { font-weight: 800; font-size: clamp(.85rem, 1.3vw, 1.5rem); }
+.music-over big { font-family: var(--display); font-size: clamp(2.2rem, 4.5vw, 5rem); line-height: 1; color: var(--cream); text-shadow: 4px 4px 0 var(--velvet); }
+.music-over small { font-weight: 800; opacity: .75; font-size: clamp(.75rem, 1.1vw, 1.2rem); max-width: 7em; line-height: 1.1; }
+.mp-over { position: absolute; left: 6%; right: 6%; top: 6%; display: none; text-align: center; pointer-events: none;
+  background: rgba(20, 12, 12, .8); border: 3px solid var(--gold); border-radius: 14px; padding: .3em .6em .45em; }
+.mp-over.on { display: block; }
+.mp-over b { display: block; font-family: var(--display); font-weight: 400; color: var(--gold); font-size: 1.3rem; }
+.mp-over b.go { color: #4ee38a; font-size: 1.8rem; }
+.mp-over big { display: block; font-family: var(--display); font-size: 3.2rem; line-height: 1; }
+.mp-over small { display: block; font-weight: 800; opacity: .75; }
+.mp-judge { top: 40%; font-size: 1.7rem; padding: 0 8px; line-height: 1.1; }
+
+/* 4+ músicos: filas compactas para que quepa todo en 720p */
+.m-cards.rows { grid-template-columns: 1fr; gap: 1vh; padding: 1vh 6vw; }
+.m-cards.rows .mcard { grid-template-columns: 3.2em 11em 1fr 6.5em 13em; grid-template-areas: 'i n b p s'; border-top-width: 5px; border-left: 14px solid var(--c); padding: .3em .9em; }
+.m-cards.rows .m-inst { font-size: clamp(1.4rem, 2.4vw, 2.6rem); }
+.m-cards.rows .m-name { font-size: clamp(.9rem, 1.4vw, 1.6rem); }
+.m-cards.rows .m-pct { font-size: clamp(.8rem, 1.2vw, 1.4rem); }
+.m-cards.rows .m-stats { text-align: right; }
+.m-cards.rows .m-award { top: 50%; right: auto; left: 34%; margin-top: -.85em; }
+#musicSummary .joke p { font-size: clamp(.9rem, 1.45vw, 1.6rem); }

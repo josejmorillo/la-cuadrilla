@@ -29,7 +29,7 @@ export const SONG_FULL = {
   title: 'Campana sobre campana',
   bpm: 104,
   countIn: 4, // "3, 2, 1…" sin tocar
-  warm: 8, // calentamiento: todos en cada golpe (sirve para calibrar)
+  warm: 12, // calentamiento: todos en cada golpe (no puntúa: sirve para calibrar)
   end: 44, // pulsos de canción
   bStart: 28, // a partir de aquí, ritmo "doble" (estribillo)
   tutti: [6, 22, 42], // ¡TODOS! a la vez
@@ -157,6 +157,16 @@ export function teamPoints(statsList, song) {
   const avg = statsList.reduce((a, s) => a + s.acc, 0) / statsList.length;
   const tuttiOk = song.tutti.filter((b) => statsList.every((s) => s.tutti[b] != null && Math.abs(s.tutti[b]) <= WIN.good)).length;
   return { pts: Math.round(2400 * avg) + 200 * tuttiOk, avg, tuttiOk };
+}
+
+// Juicio de un toque ya corregido (t − calib) contra la nota más cercana de la canción.
+// grade: p (perfecto) · g (bien) · o (cerca) · x (fuera)
+export function judgeTap(chart, t) {
+  let best = null;
+  for (const n of chart) if (!n.warm && (best === null || Math.abs(n.t - t) < Math.abs(best.t - t))) best = n;
+  const err = best ? t - best.t : Infinity;
+  const a = Math.abs(err);
+  return { err, note: best, grade: a <= WIN.perfect ? 'p' : a <= WIN.good ? 'g' : a <= WIN.ok ? 'o' : 'x' };
 }
 
 export const verdict = (acc) => (acc >= 0.85 ? 'Virtuoso' : acc >= 0.65 ? 'Afinado' : acc >= 0.4 ? 'Pasable' : acc >= 0.2 ? 'Ruido' : 'Delito');

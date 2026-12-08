@@ -25,6 +25,11 @@ const T = {
     '{name}: {pct}%. Hay lavadoras centrifugando con más ritmo.',
     '{name} ha seguido su propio compás. Uno que solo existe en su cabeza.',
   ],
+  worstGood: [
+    '{name}: {pct}%. El peor de un equipo bueno… que es como ser el feo de una boyband.',
+    '{name} ha sacado un {pct}%. En otro equipo sería una estrella. Aquí, el último. La vida es injusta.',
+    '{name}, {pct}%. Bien… pero alguien tenía que ser el último. Te ha tocado. Como el pavo del amigo invisible.',
+  ],
   spam: [
     '{name} tocó {taps} veces. Le tocaban {notes}. Eso no es música, es una pelea con el móvil.',
     '{name} ha aporreado {inst} {taps} veces. La partitura pedía {notes}. Ni Ringo en un mal día.',
@@ -66,7 +71,11 @@ export function musicAwards(stats) {
   const best = byAcc[0];
   if (best.acc >= 0.25) out.push({ pid: best.pid, icon: '🎖️', title: 'Metrónomo humano', line: pick('best', T.best, vars(best)) });
   const worst = byAcc[byAcc.length - 1];
-  if (stats.length > 1 && worst !== best) out.push({ pid: worst.pid, icon: '🚨', title: 'Desafinado oficial', line: pick('worst', T.worst, vars(worst)) });
+  if (stats.length > 1 && worst !== best) {
+    out.push(worst.acc >= 0.7
+      ? { pid: worst.pid, icon: '🥉', title: 'El último (con dignidad)', line: pick('worstGood', T.worstGood, vars(worst)) }
+      : { pid: worst.pid, icon: '🚨', title: 'Desafinado oficial', line: pick('worst', T.worst, vars(worst)) });
+  }
   const given = new Set(out.map((a) => a.pid));
   const special = [
     [(s) => s.extras >= 6 && s.taps > s.notes * 1.4, '🥁', 'Aporreador', 'spam'],
@@ -79,7 +88,7 @@ export function musicAwards(stats) {
     if (s) { out.push({ pid: s.pid, icon, title, line: pick(cat, T[cat], vars(s)) }); break; }
   }
   // Si el peor también es un aporreador / dormido, se dice mejor eso (más concreto y más gracioso).
-  const w = out.find((a) => a.title === 'Desafinado oficial');
+  const w = out.find((a) => a.title === 'Desafinado oficial' || a.icon === '🥉');
   if (w) {
     const s = stats.find((x) => x.pid === w.pid);
     if (s.extras >= 6 && s.taps > s.notes * 1.4) Object.assign(w, { icon: '🥁', title: 'Aporreador oficial', line: pick('spam', T.spam, vars(s)) });
@@ -94,3 +103,24 @@ export function musicTeamJoke(team, avg) {
 }
 
 export const replayJoke = () => pick('replay', T.replay);
+
+// Rótulo al tocar: elogio si está centrado, insulto cariñoso si está lejos.
+const TAP = {
+  p: ['¡PERFECTO!', '¡CLAVADO!', '¡MOZART!', '¡FINO!'],
+  g: ['¡BIEN!', '¡Muy bien!', '¡Aceptable!'],
+  o: ['Casi…', 'Por los pelos', 'Meh', 'Regulín'],
+  x: ['¡Patético!', '¡De pena!', '¡Ve a Gaes!', '¡Abuelo!', '¡Pésimo!', '¡Qué vergüenza!', '¡Qué triste!', 'Que Dios te conserve la vista',
+    '¿Eso era a propósito?', '¡Ni de casualidad!', '¡Ay, mi madre!', 'Tu abuela lo haría mejor', '¡Socorro!', '¿Seguro que oyes?'],
+};
+export const tapLabel = (grade) => pick(`tap-${grade}`, TAP[grade] || TAP.x);
+
+// Explicación de la ronda (una vez, antes del primer equipo). act = qué enseña la demo en ese paso.
+export const TUTORIAL = [
+  { act: 'notes', text: 'A ver, Mozarts. Este juego es para mancos… pero os lo explico, que no tengo mucha fe en vuestro oído.' },
+  { act: 'notes', text: 'Cada uno tendrá un instrumento en el móvil. Cuando la bola llegue al aro dorado: ¡tocáis! Ni antes, ni después.' },
+  { act: 'perfect', text: 'Cuanto más centrada en el aro, más puntos. Mirad: esto es un perfecto.' },
+  { act: 'bad', text: 'Y esto… es lo que vais a hacer vosotros.' },
+  { act: 'star', text: 'Las estrellas son para todo el equipo a la vez. Si falla uno, falla el equipo. Como en la vida.' },
+  { act: 'notes', text: 'Primero, doce golpes de calentamiento todos juntos: no puntúan, sirven para afinar vuestros móviles. Luego, cada uno lo suyo.' },
+  { act: 'notes', text: 'Subid el volumen y quitad el modo silencio. Suerte. La vais a necesitar.' },
+];
