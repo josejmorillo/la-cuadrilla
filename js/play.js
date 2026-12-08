@@ -2,6 +2,7 @@
 import { createNet } from './net.js';
 import { TEAMS, OPTIONS, fmtMs, esc } from './common.js';
 import { personalLine } from './jokes.js';
+import { COLORS, WIDTHS, fitCanvas, drawStrokes, watchSketch } from './sketch.js';
 
 const gsap = window.gsap;
 const $ = (s) => document.querySelector(s);
@@ -102,6 +103,133 @@ function renderAnswer() {
   });
 }
 
+// ---------- ronda de dibujo ----------
+let pad = null;
+let watcher = null;
+
+function stopDraw() {
+  watcher?.stop(); watcher = null;
+  pad?.destroy(); pad = null;
+}
+
+function renderPad() {
+  view('vDraw');
+  if (pad?.turnId === state.turnId) return;
+  stopDraw();
+  pad = createPad(state.turnId, state.prompt);
+}
+
+function createPad(turnId, prompt) {
+  const canvas = $('#dpCanvas');
+  const path = `${base}/draw/${turnId}/s`;
+  let strokes = {};
+  let n = 0;
+  let color = COLORS[0];
+  let width = WIDTHS[0];
+  let curKey = null;
+  let timer = null;
+  $('#dpPrompt').innerHTML = `<small>Dibuja a</small>${esc(prompt)}`;
+  const paint = () => { fitCanvas(canvas); drawStrokes(canvas, strokes); };
+  const tools = $('#dpTools');
+  tools.innerHTML = COLORS.map((c, i) => `<button class="dp-color ${i ? '' : 'on'}" data-c="${c}" style="--c:${c}"></button>`).join('')
+    + WIDTHS.map((w, i) => `<button class="dp-tool ${i ? '' : 'on'}" data-w="${w}">${i ? '🖌️' : '✏️'}</button>`).join('')
+    + '<button class="dp-tool" data-a="undo">↩️</button><button class="dp-tool" data-a="clear">🗑️</button>';
+  tools.onclick = (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.c) { color = b.dataset.c; tools.querySelectorAll('[data-c]').forEach((x) => x.classList.toggle('on', x === b)); }
+    if (b.dataset.w) { width = Number(b.dataset.w); tools.querySelectorAll('[data-w]').forEach((x) => x.classList.toggle('on', x === b)); }
+    if (b.dataset.a === 'undo') {
+      const k = Object.keys(strokes).sort().pop();
+      if (k) { delete strokes[k]; net.remove(`${path}/${k}`); paint(); }
+    }
+    if (b.dataset.a === 'clear' && Object.keys(strokes).length) { strokes = {}; net.remove(path); paint(); }
+  };
+  const pt = (e) => {
+    const r = canvas.getBoundingClientRect();
+    const clamp = (v) => Math.round(Math.min(1, Math.max(0, v)) * 1000);
+    return [clamp((e.clientX - r.left) / r.width), clamp((e.clientY - r.top) / r.height)];
+  };
+  const send = () => { timer = null; if (curKey && strokes[curKey]) net.set(`${path}/${curKey}`, strokes[curKey]); };
+  const down = (e) => {
+    e.preventDefault();
+    canvas.setPointerCapture?.(e.pointerId);
+    curKey = `k${String(n++).padStart(4, '0')}`;
+    strokes[curKey] = { c: color, w: width, p: pt(e) };
+    paint();
+    send();
+  };
+  const move = (e) => {
+    if (!curKey) return;
+    e.preventDefault();
+    const p = strokes[curKey].p;
+    const [x, y] = pt(e);
+    if (Math.abs(p[p.length - 2] - x) + Math.abs(p[p.length - 1] - y) < 4) return;
+    p.push(x, y);
+    paint();
+    if (!timer) timer = setTimeout(send, 70); // envío en directo, ~14 veces por segundo
+  };
+  const up = () => { if (!curKey) return; clearTimeout(timer); send(); curKey = null; };
+  canvas.addEventListener('pointerdown', down);
+  canvas.addEventListener('pointermove', move);
+  canvas.addEventListener('pointerup', up);
+  canvas.addEventListener('pointercancel', up);
+  $('#dpOk').onclick = () => { net.set(`${base}/drawCtl/${turnId}`, { r: 'ok' }); buzz([40, 40, 40]); };
+  $('#dpPass').onclick = () => { if (confirm('¿Seguro que te rindes?')) net.set(`${base}/drawCtl/${turnId}`, { r: 'pass' }); };
+  paint();
+  window.addEventListener('resize', paint);
+  return {
+    turnId,
+    destroy() {
+      clearTimeout(timer);
+      canvas.removeEventListener('pointerdown', down);
+      canvas.removeEventListener('pointermove', move);
+      canvas.removeEventListener('pointerup', up);
+      canvas.removeEventListener('pointercancel', up);
+      window.removeEventListener('resize', paint);
+    },
+  };
+}
+
+function renderWatch(rival) {
+  view('vWatch');
+  $('#wTitle').textContent = rival ? '🤫 Ni una palabra' : '¡Adivina! ¡Gritad!';
+  $('#wSub').innerHTML = rival
+    ? `${esc(state.drawerName)} tiene que dibujar a <b>${esc(state.prompt)}</b>`
+    : `Dibuja <b>${esc(state.drawerName)}</b>`;
+  if (watcher?.turnId === state.turnId) return;
+  stopDraw();
+  watcher = watchSketch(net, `${base}/draw/${state.turnId}/s`, $('#wCanvas'));
+  watcher.turnId = state.turnId;
+}
+
+function renderDrawPhase(team) {
+  const isDrawer = state.drawer === pid;
+  const mine = state.team === me.team;
+  const t = TEAMS[state.team] || team;
+  switch (state.phase) {
+    case 'draw-team':
+      return msg(t.emoji, `Turno de ${t.name}`, mine ? '¡Os toca dibujar y adivinar!' : 'Os toca mirar… y sufrir 😈');
+    case 'draw-ready':
+      if (isDrawer) return msg('✏️', '¡Te toca dibujar!', `Dibuja a <b>${esc(state.prompt)}</b><br><small>Sin letras ni números. Empiezas en nada…</small>`);
+      if (mine) return msg('👀', '¡Prepárate!', `Dibuja <b>${esc(state.drawerName)}</b>.<br>Gritad todo lo que se os ocurra.`);
+      return msg('🤫', `Dibuja ${state.drawerName}`, `Tiene que dibujar a <b>${esc(state.prompt)}</b><br>Ni una palabra.`);
+    case 'draw':
+      return isDrawer ? renderPad() : renderWatch(!mine);
+    case 'draw-result': {
+      const title = state.ok ? `¡Acertado! +${state.pts}` : state.r === 'pass' ? 'Se ha rendido' : '¡Tiempo!';
+      return msg(state.ok ? '✅' : '❌', title, `Era: <b>${esc(state.prompt)}</b>${state.ok ? `<br>${fmtMs(state.ms)}` : ''}${jokeHtml(state.joke)}`);
+    }
+    case 'draw-summary': {
+      const items = Object.values(state.items || {});
+      const rows = items.map((it) => `<span class="sum-row" style="--c:${t.color}"><b>${esc(it.drawerName)}</b> · ${esc(it.prompt)}<br>${it.ok ? `✅ ${fmtMs(it.ms)} · +${it.pts}` : it.r === 'pass' ? '🏳️ Se rindió' : '⏰ Tiempo'}</span>`).join('');
+      return msg(t.emoji, `${t.name}: ${state.total} puntos`, `<span class="sum-list">${rows}</span>${jokeHtml(state.joke)}`);
+    }
+    default:
+      return null;
+  }
+}
+
 const jokeHtml = (j) => (j ? `<span class="pjoke">🎙️ ${esc(j)}</span>` : '');
 
 function teamTable(scores) {
@@ -155,6 +283,8 @@ function render() {
   document.body.style.setProperty('--team', team.color);
   $('#meName').textContent = me.name;
   $('#meTeam').textContent = `${team.emoji} ${team.name}`;
+  if (state.phase !== 'draw') stopDraw();
+  if (state.phase.startsWith('draw')) return renderDrawPhase(team);
   const excluded = Object.values(state.excluded || {});
   const isAboutMe = excluded.includes(pid);
 

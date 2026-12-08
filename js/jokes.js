@@ -56,6 +56,40 @@ const T = {
   ],
 };
 
+Object.assign(T, {
+  drawFast: [
+    '{team} lo ha pillado en {s}. Telepatía o trampa, no hay más opciones.',
+    '¡{s}! {n} dibuja como Velázquez. O el equipo es muy listo. Apuesto por lo primero… no.',
+    'En {s}. Esto huele a ensayo previo.',
+  ],
+  drawOk: [
+    '{n} ha dibujado algo y el equipo lo ha entendido. Milagro de Navidad.',
+    'Acertado en {s}. No era arte, pero era suficiente.',
+    '{p} sale favorecido en el dibujo. Mucho más que en persona.',
+    'Acertado. El Museo del Prado no ha llamado, pero tampoco ha denunciado.',
+  ],
+  drawSlow: [
+    'Acertado… cuando ya estábamos pidiendo los cafés.',
+    'Lo han sacado en {s}. Ha sido más largo que la misa del gallo.',
+    '{n} ha sudado ese dibujo. Y el equipo, entenderlo.',
+  ],
+  drawFail: [
+    'Nadie ha entendido el dibujo de {n}. Ni {n}.',
+    'Picasso tuvo una etapa así. No terminó bien.',
+    '{p}, siento que te hayan dibujado así. De verdad.',
+    'Eso no era {p}. Eso era una denuncia.',
+    'Ese dibujo se va directo a la nevera de la abuela. Por detrás.',
+  ],
+  drawPass: [
+    '{n} se ha rendido. Sabia decisión, viendo el dibujo.',
+    'Pasapalabra. Pero sin bote.',
+    '{n} ha tirado la toalla. La toalla tampoco sabía qué era aquello.',
+  ],
+  sumAll: ['{team}: pleno. El Prado ya ha llamado.', '{team}: todos acertados. Sospechosamente bien.'],
+  sumNone: ['{team}: cero de {m}. Ni con diccionario.', '{team}: ninguno. Lo vuestro no es el arte, es otra cosa. No sabemos cuál.'],
+  sumSome: ['{team}: {k} de {m}. Ni bien ni mal, sino todo lo contrario.', '{team}: {k} de {m}. Hay margen de mejora. Mucho margen.'],
+});
+
 const used = new Set();
 function pick(key, vars = {}) {
   const list = T[key];
@@ -102,4 +136,20 @@ export function personalLine(row, rank, okCount) {
   if (row.ok) return 'Bien, pero hubo gente más rápida.';
   if (row.c !== null) return 'Fallaste. Tu equipo te está mirando mal.';
   return '¿Estabas comiendo? Se nota.';
+}
+
+export function drawResultJoke(item, teamName, limitMs) {
+  const vars = { n: item.drawerName, p: item.person, team: teamName, s: fmtMs(item.ms) };
+  if (item.r === 'pass') return pick('drawPass', vars);
+  if (!item.ok) return pick('drawFail', vars);
+  if (item.ms < limitMs * 0.2) return pick('drawFast', vars);
+  if (item.ms > limitMs * 0.7) return pick('drawSlow', vars);
+  return pick('drawOk', vars);
+}
+
+export function drawSummaryJoke(teamName, k, m) {
+  const vars = { team: teamName, k, m };
+  if (k === m) return pick('sumAll', vars);
+  if (k === 0) return pick('sumNone', vars);
+  return pick('sumSome', vars);
 }

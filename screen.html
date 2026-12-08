@@ -34,10 +34,17 @@
           <span>Equipos</span>
           <button data-teams="2" class="on">2</button><button data-teams="3">3</button>
         </div>
-        <label class="ctl">Segundos <select id="secs"><option>6</option><option>8</option><option selected>10</option><option>15</option></select></label>
+        <span class="ctl rounds">Rondas
+          <label><input type="checkbox" id="rQuiz" checked> ❓ Preguntas</label>
+          <label><input type="checkbox" id="rDraw" checked> ✏️ Dibujo</label>
+        </span>
+        <label class="ctl">❓ Segundos <select id="secs"><option>6</option><option>8</option><option selected>10</option><option>15</option></select></label>
+        <label class="ctl">✏️ Dibujos/equipo <select id="drawTurns"><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label>
+        <label class="ctl">✏️ Segundos <select id="drawSecs"><option>45</option><option selected>60</option><option>90</option></select></label>
         <label class="ctl"><input type="checkbox" id="voice" checked> Voz</label>
         <label class="ctl file">📂 Cargar preguntas <input type="file" id="qfile" accept=".json,application/json"></label>
         <span class="ctl muted" id="qInfo">—</span>
+        <span class="ctl quick">Probar ronda <button data-round="quiz" title="Solo preguntas">❓</button><button data-round="draw" title="Solo dibujo">✏️</button></span>
         <button id="startBtn" class="big-btn">¡Empezar!</button>
       </div>
       <p class="net-badge" id="netBadge"></p>
@@ -59,11 +66,40 @@
       <div class="answered" id="answered"></div>
     </section>
 
+    <section id="draw" class="view">
+      <div class="hud">
+        <span class="counter" id="drawTeam"></span>
+        <div class="mini-scores" id="drawScores"></div>
+      </div>
+      <div class="draw-main">
+        <div class="easel">
+          <canvas id="drawCanvas"></canvas>
+          <div class="stamp" id="drawStamp"></div>
+        </div>
+        <aside class="draw-side">
+          <span class="kicker">Dibuja</span>
+          <h2 class="draw-who" id="drawWho"></h2>
+          <div class="draw-timer" id="drawTimer"></div>
+          <div class="fuse on draw-fuse"><div class="fuse-bar" id="drawBar"><span class="spark">✸</span></div></div>
+          <p class="draw-hint">¡Su equipo grita!<br>Los rivales saben la respuesta 🤫</p>
+          <p class="draw-prompt" id="drawPrompt"></p>
+          <p class="draw-keys">A = acertado · P = pasar · N = siguiente ronda</p>
+        </aside>
+      </div>
+      <div class="joke" id="drawJoke"></div>
+    </section>
+
+    <section id="drawSummary" class="view">
+      <div class="sum-head"><h2 class="sum-title" id="sumTitle"></h2><div class="sum-total"><span id="sumTotal">0</span><small>puntos</small></div></div>
+      <div class="gallery" id="sumGallery"></div>
+      <div class="joke" id="sumJoke"></div>
+    </section>
+
     <section id="board" class="view">
       <h2 class="board-title">MARCADOR</h2>
       <div class="podium" id="podium"></div>
       <div class="joke" id="boardJoke"></div>
-      <p class="skip-hint">Espacio = continuar</p>
+      <p class="skip-hint">Espacio = continuar · N = siguiente ronda</p>
     </section>
 
     <section id="final" class="view">

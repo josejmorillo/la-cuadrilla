@@ -4,6 +4,7 @@ import { qrcode } from '../vendor/qrcode.mjs';
 import { sfx, unlockAudio, speak } from './sfx.js';
 import { TEAMS, OPTIONS, scoreFor, shuffle, roomCode, fmtMs, esc, norm } from './common.js';
 import { revealJokes, scoresJoke, loserJoke } from './jokes.js';
+import { roundDraw } from './round-draw.js';
 
 const gsap = window.gsap;
 const $ = (s) => document.querySelector(s);
@@ -15,18 +16,21 @@ const net = await createNet();
 const room = (P.get('room') || roomCode()).toUpperCase();
 const base = `rooms/${room}`;
 
-let settings = { teams: 2, seconds: 10, voice: true };
+let settings = { teams: 2, seconds: 10, voice: true, rounds: { quiz: true, draw: true }, drawTurns: 3, drawSecs: 60 };
+let customActions = [];
 let players = {};
 let questions = [];
 let qSource = '';
 let scores = [0, 0, 0];
 let seq = 0;
 let running = false;
+let skipRound = false;
 
 // ---------- utilidades ----------
 let skipFn = null;
 document.addEventListener('keydown', (e) => {
   if (e.code === 'Space' && running) { e.preventDefault(); skipFn?.(); }
+  if (e.code === 'KeyN' && running) { skipRound = true; skipFn?.(); } // saltar a la siguiente ronda
 });
 const wait = (ms) => new Promise((res) => {
   const done = () => { clearTimeout(t); skipFn = null; res(); };
@@ -86,10 +90,15 @@ function renderTeams() {
     }
     li.onclick = () => { if (confirm(`¿Expulsar a ${li.textContent}?`)) net.remove(`${base}/players/${li.dataset.id}`); };
   });
-  $('#startBtn').disabled = !questions.length;
+  $('#startBtn').disabled = !((settings.rounds.quiz && questions.length) || settings.rounds.draw);
 }
 
+// Formatos admitidos: [preguntas] o { "preguntas": [...], "acciones": ["comiéndose un kebab", ...] }
 function validQuestions(data) {
+  if (data && !Array.isArray(data)) {
+    customActions = Array.isArray(data.acciones) ? data.acciones.filter((a) => typeof a === 'string' && a.trim()) : [];
+    data = data.preguntas || [];
+  }
   if (!Array.isArray(data)) throw new Error('El fichero debe ser una lista de preguntas');
   return data.map((q, i) => {
     if (!q.q || !Array.isArray(q.options) || q.options.length !== 4 || !(q.correct >= 0 && q.correct < 4)) {
@@ -102,7 +111,7 @@ function validQuestions(data) {
 function setQuestions(qs, source) {
   questions = qs;
   qSource = source;
-  $('#qInfo').textContent = `${qs.length} preguntas · ${source}`;
+  $('#qInfo').textContent = `${qs.length} preguntas${customActions.length ? ` + ${customActions.length} dibujos` : ''} · ${source}`;
   renderTeams();
 }
 
@@ -123,12 +132,25 @@ async function initLobby() {
   });
   $('#secs').onchange = (e) => { settings.seconds = Number(e.target.value); };
   $('#voice').onchange = (e) => { settings.voice = e.target.checked; };
+  $('#rQuiz').onchange = (e) => { settings.rounds.quiz = e.target.checked; renderTeams(); };
+  $('#rDraw').onchange = (e) => { settings.rounds.draw = e.target.checked; renderTeams(); };
+  $('#drawTurns').onchange = (e) => { settings.drawTurns = Number(e.target.value); };
+  $('#drawSecs').onchange = (e) => { settings.drawSecs = Number(e.target.value); };
   $('#qfile').onchange = async (e) => {
     const f = e.target.files[0];
     if (!f) return;
     try { setQuestions(validQuestions(JSON.parse(await f.text())), f.name); } catch (err) { alert(err.message); }
   };
-  $('#startBtn').onclick = startGame;
+  $('#startBtn').onclick = () => startGame();
+  document.querySelectorAll('[data-round]').forEach((b) => { b.onclick = () => startGame(b.dataset.round); });
+  // ?ronda=dibujo | preguntas → deja marcada solo esa ronda
+  const only = { dibujo: 'draw', preguntas: 'quiz' }[P.get('ronda')];
+  if (only) {
+    settings.rounds = { quiz: only === 'quiz', draw: only === 'draw' };
+    $('#rQuiz').checked = settings.rounds.quiz;
+    $('#rDraw').checked = settings.rounds.draw;
+    renderTeams();
+  }
   $('#againBtn').onclick = backToLobby;
 
   net.onValue(`${base}/players`, (v) => {
@@ -145,36 +167,81 @@ async function initLobby() {
 function backToLobby() {
   running = false;
   scores = [0, 0, 0];
-  net.remove(`${base}/answers`);
+  ['answers', 'draw', 'drawCtl'].forEach((k) => net.remove(`${base}/${k}`));
   show('lobby');
   renderTeams();
   publish({ phase: 'lobby' });
 }
 
 // ---------- partida ----------
-async function startGame() {
-  if (!questions.length) return;
+const ROUNDS = {
+  quiz: { title: 'PREGUNTAS RELÁMPAGO', run: () => roundQuiz(), ok: () => questions.length > 0 },
+  draw: { title: '¡A DIBUJAR!', run: () => roundDraw(drawCtx), ok: () => true },
+};
+
+// only = id de ronda para probarla directamente (botones "Probar ronda")
+async function startGame(only = null) {
+  const ids = only ? [only] : Object.keys(ROUNDS).filter((id) => settings.rounds[id]);
+  const plan = ids.map((id) => ({ id, ...ROUNDS[id] })).filter((r) => r.ok());
+  if (!plan.length) return;
   unlockAudio();
   document.documentElement.requestFullscreen?.().catch(() => {});
   running = true;
   scores = [0, 0, 0];
-  await net.remove(`${base}/answers`);
+  await Promise.all(['answers', 'draw', 'drawCtl'].map((k) => net.remove(`${base}/${k}`)));
 
-  await intro('RONDA 1', 'PREGUNTAS RELÁMPAGO');
-  for (let i = 0; i < questions.length && running; i++) {
-    await playQuestion(i);
-    if (!running) return;
-    await showBoard(i === questions.length - 1);
+  for (let r = 0; r < plan.length && running; r++) {
+    skipRound = false;
+    await intro(`RONDA ${r + 1}`, plan[r].title, { big: r > 0 });
+    await plan[r].run();
+    skipRound = false;
+    if (running && plan[r].id !== 'quiz') await showBoard(r === plan.length - 1);
   }
   if (running) await showFinal();
 }
 
-async function intro(kicker, title) {
+async function roundQuiz() {
+  for (let i = 0; i < questions.length && running && !skipRound; i++) {
+    await playQuestion(i);
+    if (!running || skipRound) return;
+    await showBoard(false);
+  }
+}
+
+// Contexto que se pasa a las rondas en módulos aparte
+const drawCtx = {
+  net, base, publish, settings, FAST, $, show, wait, sleep, sfx, intro,
+  speak: (t) => speak(t, settings.voice),
+  activePlayers: () => activePlayers(),
+  addScore: (ti, d) => { scores[ti] += d; },
+  isRunning: () => running && !skipRound,
+  setSkip: (fn) => { skipFn = fn; },
+  renderMiniScores: (sel) => renderMiniScores(sel),
+  showJoke: (sel, jokes) => showJoke(sel, jokes),
+  get actions() { return customActions; },
+};
+
+// Cortinilla. big = anuncio "a bombo y platillo" de una ronda nueva; color = turno de equipo.
+async function intro(kicker, title, { big = false, color = null } = {}) {
+  const el = $('#intro');
+  el.style.setProperty('--intro-c', color || 'var(--cream)');
+  el.classList.add('on');
+  if (big) {
+    publish({ phase: 'intro', kicker: '¡ATENCIÓN!', title: '¡SIGUIENTE RONDA!' });
+    $('#introKicker').textContent = '¡ATENCIÓN!';
+    $('#introTitle').textContent = '¡SIGUIENTE RONDA!';
+    sfx.drumroll(2.2);
+    speak('¡Atención, atención! ¡Siguiente ronda!', settings.voice);
+    await gsap.fromTo(el, { clipPath: 'circle(0% at 50% 50%)' }, { clipPath: 'circle(150% at 50% 50%)', duration: 0.6, ease: 'power3.in' });
+    gsap.fromTo('#introTitle', { scale: 0.3, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.5, ease: 'back.out(2)' });
+    gsap.fromTo('#introTitle', { x: -8 }, { x: 8, duration: 0.06, repeat: 25, yoyo: true, ease: 'none' });
+    await sleep(2400);
+    sfx.fanfare();
+    window.confetti?.({ particleCount: 200, spread: 120, origin: { y: 0.6 } });
+  }
   publish({ phase: 'intro', kicker, title });
   $('#introKicker').textContent = kicker;
   $('#introTitle').textContent = title;
-  const el = $('#intro');
-  el.classList.add('on');
   sfx.whoosh();
   speak(`${kicker}. ${title}`, settings.voice);
   const tl = gsap.timeline();
@@ -186,8 +253,8 @@ async function intro(kicker, title) {
   el.classList.remove('on');
 }
 
-function renderMiniScores() {
-  $('#miniScores').innerHTML = TEAMS.slice(0, settings.teams)
+function renderMiniScores(sel = '#miniScores') {
+  $(sel).innerHTML = TEAMS.slice(0, settings.teams)
     .map((t, ti) => `<span class="chip" style="--c:${t.color}">${t.emoji} ${scores[ti]}</span>`).join('');
 }
 
