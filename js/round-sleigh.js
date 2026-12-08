@@ -6,8 +6,8 @@
 // puntúa. Móviles → rooms/R/sleigh/<turnId>/<pid>/k<n> = { on: 0|1, ms: ms de pedo acumulados }.
 // Monta su propio HTML y CSS para no tocar screen.html más que para el checkbox.
 import { TEAMS, esc, shuffle } from './common.js';
-import { CFG, makeTrack, makeSleigh, assignReindeer, step, applyThrust, pushStrength, pushDir, gasTick, sleighPoints, pilotWish, pushGain, mulberry32, clamp } from './sleigh-core.js';
-import { createFartAudio } from './sleigh-audio.js';
+import { CFG, makeTrack, makeSleigh, assignReindeer, step, applyThrust, pushStrength, pushVec, gasTick, sleighPoints, pilotWish, pushGain, mulberry32, clamp } from './sleigh-core.js';
+import { createFartAudio, toneOf } from './sleigh-audio.js';
 import { sleighTutorial, sleighGo, crashLine, deadLine, doneLine, sleighFinalLine, sleighAwards } from './jokes-sleigh.js';
 
 let audio = null;
@@ -25,6 +25,7 @@ function mount() {
     document.head.appendChild(l);
   }
   const host = document.querySelector('.view')?.parentElement || document.body;
+  injectLobbyOption();
   host.insertAdjacentHTML('beforeend', `
     <section id="sleigh" class="view">
       <div class="hud">
@@ -39,6 +40,21 @@ function mount() {
       <div class="joke" id="slSumJoke"></div>
     </section>`);
 }
+
+// Ajuste "💨 Pedos" en el lobby, junto a las rondas. Se monta al cargar el módulo.
+function injectLobbyOption() {
+  if (document.querySelector('#fartMode')) return;
+  const anchor = document.querySelector('#rSleigh')?.closest('.ctl') || document.querySelector('.controls');
+  if (!anchor) return;
+  const saved = localStorage.getItem('lc-fart-mode') || 'all';
+  anchor.insertAdjacentHTML('afterend', `<label class="ctl" title="Ronda de renos: dónde suenan los pedos">💨 Pedos <select id="fartMode">
+    <option value="all">pantalla + móviles</option><option value="low">móviles flojito</option>
+    <option value="screen">solo pantalla</option><option value="off">sin sonido</option></select></label>`);
+  const sel = document.querySelector('#fartMode');
+  sel.value = saved;
+  sel.onchange = () => localStorage.setItem('lc-fart-mode', sel.value);
+}
+if (typeof document !== 'undefined') queueMicrotask(injectLobbyOption);
 
 export async function roundSleigh(ctx) {
   mount();
@@ -60,10 +76,16 @@ export async function roundSleigh(ctx) {
   }
   if (!groups.length) return;
   const lane = (i) => (i - (groups.length - 1) / 2) * 3.4;
+  // Sonido de pedos (ajuste del lobby, inyectado por esta ronda): all | low | screen | off
+  const fartMode = document.querySelector('#fartMode')?.value || 'all';
+  if (fartMode === 'off') audio.setVolume(0); else audio.setVolume(0.55);
+  let toneN = Math.floor(rnd() * 10); // cada reno de la partida, un timbre distinto
   const teams = groups.map(({ ti, members }, i) => {
     const byId = Object.fromEntries(members.map((m) => [m.pid, m]));
-    const rd = assignReindeer(shuffle(members.map((m) => m.pid))).map((r) => ({
-      ...r, name: byId[r.pid].name, bot: byId[r.pid].bot,
+    const raw = assignReindeer(shuffle(members.map((m) => m.pid)));
+    const many = (pid) => raw.filter((x) => x.pid === pid).length > 1;
+    const rd = raw.map((r) => ({
+      ...r, name: byId[r.pid].name + (many(r.pid) ? ` ${r.k + 1}` : ''), bot: byId[r.pid].bot, tone: toneN++,
       on: false, onSince: 0, applied: 0, pend: 0, gas: 1, next: rnd() * 2, voice: null, glow: 0,
     }));
     return {
@@ -73,8 +95,8 @@ export async function roundSleigh(ctx) {
     };
   });
   const pan = (i) => (teams.length === 1 ? 0 : -0.8 + (1.6 * i) / (teams.length - 1));
-  const reindeer = Object.fromEntries(teams.map((T) => [`t${T.ti}`, T.rd.map(({ pid, k, a, name }) => ({ pid, k, a, name }))]));
-  const common = { turnId, reindeer, drain: CFG.gasDrain, regen: CFG.gasRegen, minPuff: CFG.minPuff, maxHold: CFG.maxHold, lives: CFG.lives };
+  const reindeer = Object.fromEntries(teams.map((T) => [`t${T.ti}`, T.rd.map(({ pid, k, a, name, tone }) => ({ pid, k, a, name, tone }))]));
+  const common = { turnId, reindeer, fart: fartMode, drain: CFG.gasDrain, regen: CFG.gasRegen, minPuff: CFG.minPuff, maxHold: CFG.maxHold, lives: CFG.lives };
 
   // ---------- pedos: sonido y estado ----------
   let voices = 0;
@@ -82,7 +104,7 @@ export async function roundSleigh(ctx) {
     if (r.on) return;
     r.on = true;
     r.onSince = simT;
-    if (voices < 8) { voices++; r.voice = audio.fartStart({ size: rnd(), pan: pan(T.i) }); }
+    if (voices < 8) { voices++; r.voice = audio.fartStart({ tone: r.tone, pan: pan(T.i) }); }
   }
   function stopFart(r) {
     if (!r.on) return;
@@ -106,7 +128,7 @@ export async function roundSleigh(ctx) {
         const missing = ms - r.applied;
         if (missing > 0) {
           r.pend += Math.min(missing, 500) / 1000;
-          if (!wasOn) audio.fart({ size: Math.min(1, missing / 600), pan: pan(T.i) });
+          if (!wasOn) audio.puffTone({ tone: r.tone, secs: missing / 1000, pan: pan(T.i) });
         }
         r.applied = Math.max(r.applied, ms);
       }
@@ -114,10 +136,11 @@ export async function roundSleigh(ctx) {
   });
 
   function puff(T, r, n = 1) {
-    const c = Math.cos((r.a * Math.PI) / 180);
-    const sn = Math.sin((r.a * Math.PI) / 180);
+    const c = Math.cos(((r.a + T.s.th) * Math.PI) / 180);
+    const sn = Math.sin(((r.a + T.s.th) * Math.PI) / 180);
+    const d = pushVec(T.s, r); // la nube sale al revés del empuje
     for (let k = 0; k < n; k++) {
-      T.puffs.push({ x: T.s.x + c * (CFG.r + 0.3), y: T.s.y + sn * (CFG.r + 0.3), vx: c * (1.5 + rnd() * 2) + (rnd() - 0.5), vy: sn * (1.5 + rnd() * 2) + (rnd() - 0.5), life: 1, r: 0.25 + rnd() * 0.35 });
+      T.puffs.push({ x: T.s.x + c * (CFG.r + 0.3), y: T.s.y + sn * (CFG.r + 0.3), vx: -d.x * (1.5 + rnd() * 2) + (rnd() - 0.5), vy: -d.y * (1.5 + rnd() * 2) + (rnd() - 0.5), life: 1, r: 0.25 + rnd() * 0.35 });
     }
   }
 
@@ -140,7 +163,7 @@ export async function roundSleigh(ctx) {
     }
     r.next = simT + 0.15 + rnd() * 0.2;
     const old = T.hist[Math.max(0, T.hist.length - 1 - latSteps)] || T.s;
-    const want = (pushGain(pilotWish(old, track, (rnd() - 0.5) * 2.4), r.a) > 0.4 || rnd() < 0.02) && r.gas > 0.05;
+    const want = (pushGain(pilotWish(old, track, (rnd() - 0.5) * 2.4), T.s, r) > 0.4 || rnd() < 0.02) && r.gas > 0.05;
     if (want) startFart(T, r); else stopFart(r);
   }
 
@@ -201,7 +224,7 @@ export async function roundSleigh(ctx) {
         let secs = 0;
         if (r.on) { secs += dt; if (!r.bot) r.applied += dt * 1000; }
         if (r.pend > 0) { secs += r.pend; puff(T, r, 3); r.glow = 1; r.pend = 0; }
-        if (secs > 0 && applyThrust(T.s, r.a, T.acc, secs)) {
+        if (secs > 0 && applyThrust(T.s, r, T.acc, secs)) {
           T.farts[r.pid] = (T.farts[r.pid] || 0) + secs;
           T.lastFart = { pid: r.pid, t: T.s.t };
           if (r.on && rnd() < 0.5) puff(T, r);
@@ -378,19 +401,20 @@ export async function roundSleigh(ctx) {
     let cx = sx(s.x);
     let cy = sy(s.y);
     let k = 1; // tamaño (la caída lo encoge)
-    let rot = clamp(s.vx * 0.05, -0.4, 0.4);
+    let th = (s.th * Math.PI) / 180; // giro real del trineo (antihorario)
     const falling = s.freeze > 0 && T.fallKind === 'edge';
     if (falling) {
       const f = 1 - s.freeze / CFG.crashFreeze;
       cx += T.fallSide * f * 3 * scale;
       k = Math.max(0.08, 1 - f * 1.1);
-      rot += f * 9 * T.fallSide;
+      th -= f * 9 * T.fallSide;
     }
+    const rot = -th; // en canvas, positivo = horario
     if (s.ghost > 0 && Math.floor(now / 110) % 2) g.globalAlpha = 0.35;
     const R = CFG.r * scale * k;
     if (s.status === 'ready') { // flechas de enseñanza: hacia dónde empuja cada reno
       for (const r of T.rd) {
-        const d = pushDir(r.a);
+        const d = pushVec(s, r);
         g.strokeStyle = T.team.color;
         g.lineWidth = 3;
         g.setLineDash([6, 5]);
@@ -420,15 +444,15 @@ export async function roundSleigh(ctx) {
     emoji('🛷', cx, cy, R * 1.25, rot);
     // renos en el borde del disco
     for (const r of T.rd) {
-      const a = (r.a * Math.PI) / 180 + (falling ? rot : 0);
+      const a = (r.a * Math.PI) / 180 + th;
       const rx = cx + Math.cos(a) * R * 0.98;
       const ry = cy - Math.sin(a) * R * 0.98;
       emoji('🦌', rx, ry, scale * k * (1.1 + r.glow * 0.5));
-      if (!falling && (s.status === 'ready' || r.glow > 0.05)) {
+      if (!falling && s.status !== 'dead') { // nombres siempre: como el trineo gira, cada uno busca dónde está su reno
         const lx = cx + Math.cos(a) * (R + scale * 1.3);
         const ly = cy - Math.sin(a) * (R + scale * 1.3);
-        g.globalAlpha = Math.min(g.globalAlpha, s.status === 'ready' ? 1 : 0.4 + r.glow * 0.6);
-        label(short(r.name), lx, ly, T.team.color, Math.round(Math.max(11, Math.min(15, scale * 0.7))));
+        g.globalAlpha = Math.min(g.globalAlpha, s.status === 'ready' ? 1 : 0.6 + r.glow * 0.4);
+        label(short(r.name), lx, ly, r.glow > 0.05 ? '#fff4dc' : T.team.color, Math.round(Math.max(11, Math.min(16, scale * 0.7)) + r.glow * 3));
         g.globalAlpha = s.ghost > 0 && Math.floor(now / 110) % 2 ? 0.35 : 1;
       }
     }
@@ -539,7 +563,7 @@ export async function roundSleigh(ctx) {
     raf = requestAnimationFrame(render);
     $('#slInfo').innerHTML = `<h3>🦌💨 ¡Cada uno es un reno!</h3>
       <p><b>Mantén pulsado</b> tu botón = pedo que empuja el trineo <b>hacia el lado contrario</b> a tu reno. Más rato, más empuje… y más gases gastados.</p>
-      <p>⬆️ Los de atrás aceleran · ⬇️ los de delante frenan · ↔️ los de los lados giran. Ojo: <b>resbala</b>.</p>
+      <p>🔄 Los pedos van un poco torcidos: <b>el trineo gira</b> y tu reno no empuja siempre hacia el mismo sitio. <b>Buscad vuestro nombre</b> y coordinaos. Ojo: <b>resbala</b>.</p>
       <p>🏔️ Los bordes son <b>cornisas</b>: si os salís, al vacío. Esquivad 🎄 ⛄ 🎁. <b>3 vidas</b>.</p>
       <p class="sl-try">📱 ¡Probad ya vuestros pedos! (no cuenta)</p>`;
     $('#slInfo').classList.add('on');

@@ -15,6 +15,10 @@ export const CFG = {
   minPuff: 0.15, // un toque corto cuenta como pedete de 0,15 s
   maxHold: 2.5, // seguridad: un pedo nunca dura más (por si se pierde el "suelto" en la red)
   r: 1.3, // radio del trineo: el disco de color es exactamente lo que choca
+  skew: 12, // grados que cada reno empuja "torcido" (la mitad a cada lado): hace girar el trineo
+  spin: 1, // multiplicador del giro
+  angDrag: 0.9, // freno del giro (bajo: el trineo sigue rodando un rato)
+  align: 1, // "patines": cuanto más rápido va, más tiende a enderezarse hacia la marcha
   crashFreeze: 1.8, // segundos parado tras un choque (caída por la cornisa o pino)
   ghost: 2.2, // segundos de invulnerabilidad al volver
   lives: 3,
@@ -104,29 +108,37 @@ function freeGaps(c, w, objs) {
 }
 
 // ---------- renos ----------
-// Reparto en círculo. Con 2 jugadores, los dos detrás en diagonal; con 1, maneja los dos renos traseros.
+// Reparto en círculo, repartido uniformemente (empezando detrás, con medio paso de desfase).
 export function reindeerAngles(n) {
-  if (n <= 2) return [-20, 200]; // casi a los lados: si no, solo podrían girar acelerando
   return Array.from({ length: n }, (_, i) => -90 + (360 * (i + 0.5)) / n);
 }
 
-// ids ya barajados → [{ pid, k, a }] (k = índice del reno de ese jugador: 0 o 1 si va solo)
+// Nº de renos del equipo: mínimo 3 para que, gire como gire el trineo, haya empuje hacia cualquier lado.
+// 1 jugador → 3 renos (3 botones); 2 → 4 renos (2 cada uno); 3 o más → uno por jugador.
+export const reindeerCount = (players) => (players === 1 ? 3 : players === 2 ? 4 : players);
+
+// ids ya barajados → [{ pid, k, a, sk }] (k = índice del reno dentro de ese jugador;
+// sk = ±1 hacia qué lado empuja torcido: alternos para que el giro esté equilibrado; con nº impar uno va recto)
 export function assignReindeer(ids) {
-  const angles = reindeerAngles(ids.length);
-  if (ids.length === 1) return angles.map((a, k) => ({ pid: ids[0], k, a }));
-  return ids.map((pid, i) => ({ pid, k: 0, a: angles[i] }));
+  const n = reindeerCount(ids.length);
+  const angles = reindeerAngles(n);
+  const per = {};
+  return angles.map((a, i) => {
+    const pid = ids[i % ids.length];
+    const k = (per[pid] = (per[pid] ?? -1) + 1);
+    const sk = n % 2 && i === n - 1 ? 0 : i % 2 ? -1 : 1;
+    return { pid, k, a, sk };
+  });
+}
+
+// Dirección real del empuje del reno r con el trineo girado s.th grados.
+export function pushVec(s, r) {
+  const f = rad(r.a + s.th) + Math.PI + (r.sk || 0) * rad(CFG.skew);
+  return { x: Math.cos(f), y: Math.sin(f) };
 }
 
 export const pushDir = (a) => ({ x: -Math.cos(rad(a)), y: -Math.sin(rad(a)) });
 export const pushStrength = (nReindeer) => (CFG.thrust * 4) / Math.max(2, nReindeer); // m/s² por reno
-
-// Flecha para el móvil: hacia dónde empuja este reno (en pantalla, "delante" es arriba).
-export function arrowFor(a) {
-  const d = pushDir(a);
-  const ang = (Math.atan2(d.y, d.x) * 180) / Math.PI;
-  const arrows = ['➡️', '↗️', '⬆️', '↖️', '⬅️', '↙️', '⬇️', '↘️'];
-  return arrows[((Math.round(ang / 45) % 8) + 8) % 8];
-}
 
 // Depósito: baja mientras el pedo dura, sube cuando no.
 export function gasTick(gas, dt, on = false) { return clamp(gas + (on ? -CFG.gasDrain : CFG.gasRegen) * dt, 0, 1); }
@@ -136,7 +148,7 @@ export function gasTick(gas, dt, on = false) { return clamp(gas + (on ? -CFG.gas
 export function makeSleigh(seed = 1, x0 = 0) {
   const r = mulberry32(seed * 7 + 3);
   return {
-    x: x0, y: 0, vx: 0, vy: 0, t: 0, x0,
+    x: x0, y: 0, vx: 0, vy: 0, t: 0, x0, th: 0, om: 0, // th: giro (grados, antihorario), om: grados/s
     lives: CFG.lives, freeze: 0, ghost: 0,
     status: 'ready', // ready → play → done | dead | out
     finishT: null, crashes: [], fartT: 0,
@@ -144,12 +156,14 @@ export function makeSleigh(seed = 1, x0 = 0) {
   };
 }
 
-// Empuje del reno en ángulo a durante secs segundos (acc = pushStrength). Devuelve false si no cuenta.
-export function applyThrust(s, a, acc, secs) {
+// Empuje del reno r durante secs segundos (acc = pushStrength): mueve y, al ir torcido, hace girar.
+// Giro de un disco: α = 2·acc·sen(skew)/r (rad/s²).
+export function applyThrust(s, r, acc, secs) {
   if (s.freeze > 0 || (s.status !== 'play' && s.status !== 'ready')) return false;
-  const d = pushDir(a);
+  const d = pushVec(s, r);
   s.vx += d.x * acc * secs;
   s.vy += d.y * acc * secs;
+  s.om -= (r.sk || 0) * CFG.spin * ((2 * acc * Math.sin(rad(CFG.skew))) / CFG.r) * (180 / Math.PI) * secs;
   s.fartT += secs;
   return true;
 }
@@ -163,6 +177,8 @@ export function step(s, track, dt = CFG.dt) {
     s.vy += (-6 * s.y - 2.2 * s.vy) * dt;
     s.x += s.vx * dt;
     s.y += s.vy * dt;
+    s.om += (-5 * s.th - 2.5 * s.om) * dt;
+    s.th += s.om * dt;
     return null;
   }
   if (s.status !== 'play') return null;
@@ -174,10 +190,14 @@ export function step(s, track, dt = CFG.dt) {
     s.x = track.center(s.y);
     s.vx = 0;
     s.vy = 2.5;
+    s.om = 0;
     s.ghost = CFG.ghost;
     return { type: 'respawn' };
   }
   s.ghost = Math.max(0, s.ghost - dt);
+  s.om += -CFG.align * (180 / Math.PI) * Math.sin(rad(s.th)) * Math.min(1, Math.hypot(s.vx, s.vy) / 5) * dt;
+  s.om *= Math.exp(-CFG.angDrag * dt);
+  s.th += s.om * dt;
   s.vx += wind(s) * dt;
   s.vy += CFG.gravity * dt;
   s.vx *= Math.exp(-CFG.dragX * dt);
@@ -238,7 +258,7 @@ export function pilotWish(s, track, noise = 0) {
 }
 
 // Cuánto acerca al deseo empujar con el reno en ángulo a (m/s). > ~0.4 → merece la pena tirarse el pedo.
-export function pushGain(wish, a) {
-  const d = pushDir(a);
+export function pushGain(wish, s, r) {
+  const d = pushVec(s, r);
   return d.x * wish.x + d.y * wish.y;
 }

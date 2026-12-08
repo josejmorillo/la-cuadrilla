@@ -23,6 +23,7 @@ test('ronda de renos: carrera simultánea, pedos desde el móvil y resumen', asy
     await expect(page.locator('#msgText')).toHaveText('¡Estás dentro!');
     phones.push({ page, name, team });
   }
+  await expect(screen.locator('#fartMode')).toHaveValue('all'); // ajuste de sonido inyectado en el lobby
   await screen.click('#botsSeg [data-bots="3"]');
   await expect(screen.locator('.team-col li[data-id]')).toHaveCount(6);
   await screen.click('[data-round="sleigh"]');
@@ -31,7 +32,7 @@ test('ronda de renos: carrera simultánea, pedos desde el móvil y resumen', asy
   await screen.waitForSelector('#sleigh.active', { timeout: 20_000 });
   await screen.waitForSelector('#slInfo.on');
   for (const p of phones) await p.page.waitForSelector('#vSleigh.active');
-  await expect(phones[0].page.locator('#spRole')).toContainText('Eres el reno');
+  await expect(phones[0].page.locator('#spRole')).toContainText('Eres');
   await expect(phones[0].page.locator('.sp-btn')).toHaveCount(1);
   await phones[0].page.evaluate(() => window.__lcSleigh.hold(0, 600));
   await phones[0].page.waitForTimeout(300);

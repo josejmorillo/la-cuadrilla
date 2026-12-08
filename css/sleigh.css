@@ -38,8 +38,13 @@
 .sp-role b { color: var(--team, var(--gold)); }
 .sp-radar { width: 100%; flex: 1; min-height: 120px; max-height: 34vh; }
 .sp-status { min-height: 1.4em; text-align: center; font-weight: 800; color: var(--gold); }
-.sp-btns { width: 100%; flex: 1.3; display: grid; grid-template-columns: 1fr; gap: 12px; min-height: 0; }
-.sp-btns.two { grid-template-columns: 1fr 1fr; }
+.sp-btns { width: 100%; flex: 1; display: grid; grid-template-columns: 1fr; gap: 12px; min-height: 0; }
+.sp-btns.multi { grid-template-columns: repeat(var(--n, 2), 1fr); }
+.sp-btns.multi .sp-arrow { font-size: 2.4rem; }
+.sp-btns.multi .sp-lbl { font-size: 1.3rem; }
+.sp-mute { flex: none; font-size: 1.3rem; background: rgba(255, 244, 220, .12); border: 2px solid var(--ink); border-radius: 12px; padding: 2px 8px; color: inherit; }
+.sp-mute:disabled { opacity: .45; }
+.sp-role small { opacity: .8; font-size: .85em; }
 .sp-btn { --gas: 1; position: relative; overflow: hidden; border: 6px solid var(--ink); border-radius: 26px; box-shadow: 0 8px 0 var(--ink);
   background: color-mix(in srgb, var(--c) 30%, var(--bg)); color: var(--cream); touch-action: none; -webkit-user-select: none; user-select: none;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-family: var(--display); }

@@ -1,15 +1,17 @@
-// Mando de "Los Renos del Polvorón": cada móvil es un reno. Botón gigante = pedo. Muestra dónde está tu
-// reno alrededor del trineo, hacia dónde empuja y el depósito de gases. Manda solo un contador por reno:
-// rooms/R/sleigh/<turnId>/<pid>/k<n>. Escucha rooms/R/sleighLive/t<equipo> para vidas, avance y choques.
+// Mando de "Los Renos del Polvorón": cada móvil es un reno (o varios si el equipo es de 1-2). Botón gigante:
+// mantener pulsado = pedo; el depósito se vacía mientras dura. Como el trineo gira, no hay flecha: cada uno
+// busca su nombre en la pantalla. Cada reno tiene su propio timbre de pedo. Manda por reno
+// rooms/R/sleigh/<turnId>/<pid>/k<n> = { on, ms } y escucha rooms/R/sleighLive/t<equipo>.
 // Monta su propio HTML/CSS: play.html no necesita cambios.
 import { TEAMS, esc } from './common.js';
-import { arrowFor, CFG } from './sleigh-core.js';
-import { createFartAudio } from './sleigh-audio.js';
+import { CFG } from './sleigh-core.js';
+import { createFartAudio, toneOf } from './sleigh-audio.js';
 
 let mounted = false;
 let session = null;
 let audio = null;
 const $ = (s) => document.querySelector(s);
+const MUTE_KEY = 'lc-fart-mute';
 
 function mount() {
   if (mounted) return;
@@ -22,9 +24,8 @@ function mount() {
   }
   document.body.insertAdjacentHTML('beforeend', `
     <section id="vSleigh" class="pv sleigh-v">
-      <div class="sp-top"><span id="spLives"></span><span class="sp-prog"><i id="spProg"></i></span></div>
+      <div class="sp-top"><span id="spLives"></span><span class="sp-prog"><i id="spProg"></i></span><button class="sp-mute" id="spMute" aria-label="Sonido de pedos"></button></div>
       <p class="sp-role" id="spRole"></p>
-      <canvas class="sp-radar" id="spRadar"></canvas>
       <p class="sp-status" id="spStatus"></p>
       <div class="sp-btns" id="spBtns"></div>
     </section>`);
@@ -34,23 +35,6 @@ export function stopSleighPad() {
   session?.stop();
   session = null;
 }
-
-// Nombre de la posición del reno: 90 = delante, -90 = detrás, 0 = derecha.
-export function posName(a) {
-  const r = (a * Math.PI) / 180;
-  const c = Math.cos(r);
-  const s = Math.sin(r);
-  const fb = s > 0.5 ? 'delantero' : s < -0.5 ? 'trasero' : '';
-  const lr = c > 0.38 ? 'derecho' : c < -0.38 ? 'izquierdo' : '';
-  if (fb && lr) return `${fb} ${lr}`;
-  if (fb) return `${fb} (en el centro)`;
-  return `lateral ${lr}`;
-}
-
-const pushHint = (a) => {
-  const s = Math.sin((a * Math.PI) / 180);
-  return s < -0.5 ? 'acelera' : s > 0.5 ? 'frena' : 'gira';
-};
 
 export function renderSleighPhase({ state, pid, me, net, base, msg, view }) {
   mount();
@@ -91,20 +75,33 @@ function startPad({ state, pid, me, t, list, my, net, base }) {
   const regen = state.regen || CFG.gasRegen;
   const minPuff = state.minPuff || CFG.minPuff;
   const maxHold = state.maxHold || CFG.maxHold;
+  const mode = state.fart || 'all'; // all | low | screen | off (lo elige la pantalla en el lobby)
+  const baseVol = mode === 'all' ? 0.35 : mode === 'low' ? 0.12 : 0;
   const gas = my.map(() => 1);
   const totalMs = my.map(() => 0); // ms de pedo acumulados por reno (lo que se manda)
   const press = my.map(() => null); // { t0, voice } mientras se mantiene pulsado
   let phase = state.phase;
   let live = { l: state.lives || 3, p: 0, st: 'ready', f: 0 };
-  let flash = 0;
   let statusUntil = 0;
 
-  $('#spRole').innerHTML = my.length === 1
-    ? `Eres el reno <b>${posName(my[0].a)}</b>: tu pedo empuja ${arrowFor(my[0].a)} (${pushHint(my[0].a)})`
-    : 'Vas solo: llevas <b>los dos renos</b>. Izquierda y derecha, ¡tú mandas!';
+  // sonido: volumen según el ajuste de la pantalla + silencio local (🔇) guardado en el móvil
+  let muted = localStorage.getItem(MUTE_KEY) === '1';
+  const vol = () => (muted ? 0 : baseVol);
+  const getAudio = () => { audio ??= createFartAudio({ volume: vol() }); audio.setVolume(vol()); return audio; };
+  const muteBtn = $('#spMute');
+  const paintMute = () => { muteBtn.textContent = !baseVol ? '🔇' : muted ? '🔇' : '🔊'; muteBtn.disabled = !baseVol; };
+  muteBtn.onclick = () => { muted = !muted; localStorage.setItem(MUTE_KEY, muted ? '1' : '0'); paintMute(); getAudio(); };
+  paintMute();
+
+  const tones = my.map((r) => toneOf(r.tone ?? 0));
+  $('#spRole').innerHTML = (my.length === 1
+    ? `Eres <b>${esc(my[0].name)}</b> 🦌 — busca tu nombre en el trineo de la pantalla`
+    : `Llevas <b>${my.length} renos</b> (${my.map((r) => esc(r.name)).join(', ')}) — búscalos en la pantalla`)
+    + `<br><small>Tu pedo suena a ${tones.map((x) => `${x.e} ${x.n}`).join(' · ')}</small>`;
   const btns = $('#spBtns');
-  btns.innerHTML = my.map((r, i) => `<button class="sp-btn" data-i="${i}" style="--c:${t.color}"><span class="sp-gas"></span><span class="sp-arrow">${arrowFor(r.a)}</span><span class="sp-lbl">¡PEDO!</span><span class="sp-hint">mantén pulsado</span></button>`).join('');
-  btns.classList.toggle('two', my.length > 1);
+  btns.style.setProperty('--n', my.length);
+  btns.innerHTML = my.map((r, i) => `<button class="sp-btn" data-i="${i}" style="--c:${t.color}"><span class="sp-gas"></span><span class="sp-arrow">${tones[i].e}</span><span class="sp-lbl">¡PEDO!</span><span class="sp-hint">${my.length > 1 ? esc(r.name) : 'mantén pulsado'}</span></button>`).join('');
+  btns.classList.toggle('multi', my.length > 1);
   const btnEls = [...btns.querySelectorAll('.sp-btn')];
 
   const status = (html, ms = 0) => { $('#spStatus').innerHTML = html; statusUntil = ms ? performance.now() + ms : 0; };
@@ -118,78 +115,6 @@ function startPad({ state, pid, me, t, list, my, net, base }) {
   const canFart = () => !(live.st === 'dead' || live.st === 'done' || live.st === 'out' || live.f);
   const send = (i, on) => net.set(`${base}/sleigh/${turnId}/${pid}/k${my[i].k}`, { on: on ? 1 : 0, ms: Math.round(totalMs[i]) });
 
-  // radar: el trineo en el centro, los renos del equipo en el borde y el tuyo resaltado con su flecha
-  const cv = $('#spRadar');
-  const g = cv.getContext('2d');
-  function drawRadar() {
-    const r = cv.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
-    if (cv.width !== Math.round(r.width * dpr)) { cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); }
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const W = r.width;
-    const H = r.height;
-    const cx = W / 2;
-    const cy = H / 2;
-    const R = Math.min(W, H) * 0.27;
-    g.clearRect(0, 0, W, H);
-    const em = (e, x, y, px) => { g.font = `${Math.round(px)}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(e, x, y); };
-    g.font = '700 11px sans-serif';
-    g.fillStyle = 'rgba(255,244,220,.5)';
-    g.textAlign = 'left';
-    g.textBaseline = 'top';
-    g.fillText('▲ DELANTE', 4, 0);
-    // flecha de empuje (debajo del disco)
-    for (const rd of list) {
-      if (rd.pid !== pid) continue;
-      const a = (rd.a * Math.PI) / 180;
-      const L = R * (1.5 + flash * 0.35);
-      const ex = cx - Math.cos(a) * L;
-      const ey = cy + Math.sin(a) * L;
-      g.strokeStyle = t.color;
-      g.lineWidth = 7;
-      g.lineCap = 'round';
-      g.beginPath(); g.moveTo(cx, cy); g.lineTo(ex, ey); g.stroke();
-      const ang = Math.atan2(ey - cy, ex - cx);
-      g.fillStyle = t.color;
-      g.beginPath();
-      g.moveTo(ex + Math.cos(ang) * 16, ey + Math.sin(ang) * 16);
-      g.lineTo(ex + Math.cos(ang + 2.4) * 16, ey + Math.sin(ang + 2.4) * 16);
-      g.lineTo(ex + Math.cos(ang - 2.4) * 16, ey + Math.sin(ang - 2.4) * 16);
-      g.fill();
-    }
-    g.beginPath();
-    g.arc(cx, cy, R, 0, Math.PI * 2);
-    g.fillStyle = t.color;
-    g.fill();
-    g.lineWidth = 3;
-    g.strokeStyle = '#140c0c';
-    g.stroke();
-    em('🛷', cx, cy, R * 1.2);
-    for (const rd of list) {
-      const a = (rd.a * Math.PI) / 180;
-      const x = cx + Math.cos(a) * R;
-      const y = cy - Math.sin(a) * R;
-      const mine = rd.pid === pid;
-      if (mine) {
-        g.beginPath();
-        g.arc(x, y, R * 0.42, 0, Math.PI * 2);
-        g.fillStyle = '#fff4dc';
-        g.globalAlpha = 0.35 + flash * 0.5;
-        g.fill();
-        g.globalAlpha = 1;
-        if (flash > 0.3) em('💨', x + Math.cos(a) * R * 0.6, y - Math.sin(a) * R * 0.6, R * 0.55);
-      }
-      em('🦌', x, y, mine ? R * 0.55 : R * 0.36);
-      g.font = `800 ${mine ? 13 : 11}px "Bricolage Grotesque", sans-serif`;
-      g.fillStyle = mine ? '#fff4dc' : 'rgba(255,244,220,.7)';
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
-      const lx = cx + Math.cos(a) * R * 1.6;
-      const ly = cy - Math.sin(a) * R * 1.6 + (mine ? R * 0.42 : 0);
-      g.fillText(mine ? 'TÚ' : rd.name.slice(0, 7), lx, ly);
-    }
-  }
-
   function down(i) {
     if (!btnEls[i] || press[i]) return false;
     if (!canFart()) { if (live.f) status('💥 ¡Espera, que estáis en el pino!', 900); return false; }
@@ -198,8 +123,7 @@ function startPad({ state, pid, me, t, list, my, net, base }) {
       window.gsap?.fromTo(btnEls[i], { x: -10 }, { x: 10, duration: 0.05, repeat: 5, yoyo: true, clearProps: 'x' });
       return false;
     }
-    audio ??= createFartAudio({ volume: 0.35 });
-    press[i] = { t0: performance.now(), voice: audio.fartStart({ size: Math.random() * 0.7 }) };
+    press[i] = { t0: performance.now(), voice: vol() ? getAudio().fartStart({ tone: my[i].tone }) : null };
     send(i, true);
     navigator.vibrate?.(4000); // vibra mientras dura (Android); iPhone no vibra desde la web
     btnEls[i].classList.add('on');
@@ -210,20 +134,19 @@ function startPad({ state, pid, me, t, list, my, net, base }) {
     const p = press[i];
     if (!p) return false;
     press[i] = null;
-    const held = Math.max(minPuff, (performance.now() - p.t0) / 1000);
-    const extra = held - (performance.now() - p.t0) / 1000; // toque corto: el pedete mínimo también gasta
-    if (extra > 0) gas[i] = Math.max(0, gas[i] - extra * drain);
+    const real = (performance.now() - p.t0) / 1000;
+    const held = Math.max(minPuff, real);
+    if (held > real) gas[i] = Math.max(0, gas[i] - (held - real) * drain); // el pedete mínimo también gasta
     totalMs[i] += held * 1000;
     send(i, false);
     p.voice?.stop();
-    navigator.vibrate?.(0);
+    if (!press.some(Boolean)) navigator.vibrate?.(0);
     btnEls[i].classList.remove('on');
     return true;
   }
 
-  const btnOf = (e) => e.target.closest?.('.sp-btn');
   const onDown = (e) => {
-    const b = btnOf(e);
+    const b = e.target.closest?.('.sp-btn');
     if (!b) return;
     e.preventDefault();
     b.setPointerCapture?.(e.pointerId);
@@ -236,7 +159,7 @@ function startPad({ state, pid, me, t, list, my, net, base }) {
     delete b.dataset.pointer;
     up(Number(b.dataset.i));
   };
-  const unlock = () => { audio ??= createFartAudio({ volume: 0.35 }); audio.resume(); }; // iOS: audio tras un gesto
+  const unlock = () => { if (vol()) getAudio().resume(); }; // iOS: el audio se desbloquea tras un gesto
   const noMenu = (e) => e.preventDefault(); // pulsación larga: sin menú contextual
   btns.addEventListener('pointerdown', onDown);
   window.addEventListener('pointerup', onUp);
@@ -262,7 +185,6 @@ function startPad({ state, pid, me, t, list, my, net, base }) {
       gas[i] = Math.min(1, Math.max(0, gas[i] + (on ? -drain : regen) * dt));
       if (on && (gas[i] <= 0 || (now - press[i].t0) / 1000 > maxHold)) { up(i); status('😮‍💨 ¡Depósito vacío!', 800); }
     });
-    flash = press.some(Boolean) ? 1 : Math.max(0, flash - dt * 3);
     btnEls.forEach((b, i) => {
       b.style.setProperty('--gas', gas[i].toFixed(3));
       b.classList.toggle('empty', gas[i] < 0.08);
@@ -270,7 +192,6 @@ function startPad({ state, pid, me, t, list, my, net, base }) {
     $('#spLives').textContent = '❤️'.repeat(Math.max(0, live.l)) + '🖤'.repeat(Math.max(0, (state.lives || 3) - live.l));
     $('#spProg').style.width = `${Math.round((live.p || 0) * 100)}%`;
     if (!statusUntil || now > statusUntil) { statusUntil = 0; const s = baseStatus(); if ($('#spStatus').innerHTML !== s) $('#spStatus').innerHTML = s; }
-    drawRadar();
     raf = requestAnimationFrame(loop);
   };
   raf = requestAnimationFrame(loop);
