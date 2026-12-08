@@ -12,6 +12,7 @@ import { isValidPhrase } from './draw-words.js';
 import { roundMusic } from './round-music.js';
 import { roundSleigh } from './round-sleigh.js';
 import { initBots } from './bots.js';
+import { pickQuestions, markPlayed } from './quiz-pick.js';
 
 const gsap = window.gsap;
 const $ = (s) => document.querySelector(s);
@@ -23,10 +24,13 @@ const net = await createNet();
 const room = (P.get('room') || roomCode()).toUpperCase();
 const base = `rooms/${room}`;
 
-let settings = { teams: 2, seconds: 10, voice: true, rounds: { quiz: true, draw: true, music: true, sleigh: true }, drawSecs: 60 };
+let settings = { teams: 2, seconds: 10, voice: true, rounds: { quiz: true, draw: true, music: true, sleigh: true }, drawSecs: 60, quizCount: 12 };
 let customPhrases = [];
 let players = {};
-let questions = [];
+let questions = []; // las de la PRÓXIMA partida (elegidas en el lobby para poder precalentar la voz)
+let bank = [];      // banco genérico: data/preguntas.json (en tests, data/ejemplo.json)
+let extra = [];     // fichero cargado (privado/): personales con "about" y/o genéricas extra
+let extraName = '';
 let qSource = '';
 let scores = [0, 0, 0];
 let seq = 0;
@@ -38,7 +42,33 @@ let skipFn = null;
 document.addEventListener('keydown', (e) => {
   if (e.code === 'Space' && running) { e.preventDefault(); skipFn?.(); }
   if (e.code === 'KeyN' && running) { skipRound = true; skipFn?.(); } // saltar a la siguiente ronda
+  if (e.code === 'Escape' && running) abortGame();
 });
+
+// Esc dos veces (en 2 s): corta la partida y vuelve al lobby con la misma sala (los jugadores siguen dentro).
+// Se recarga la página para matar cualquier ronda a medias (temporizadores, escuchas, bots).
+let escAt = 0;
+async function abortGame() {
+  if (Date.now() - escAt > 2000) {
+    escAt = Date.now();
+    const el = document.createElement('div');
+    el.className = 'esc-hint';
+    el.textContent = 'Pulsa Esc otra vez para salir al lobby';
+    document.body.append(el);
+    setTimeout(() => el.remove(), 2000);
+    return;
+  }
+  running = false;
+  stopVoice();
+  window.dispatchEvent(new Event('lc-abort'));
+  await Promise.all(['answers', 'draw', 'drawCtl', 'guess', 'music', 'sleigh', 'sleighLive'].map((k) => net.remove(`${base}/${k}`)));
+  await net.set(`${base}/state`, { phase: 'lobby', teams: settings.teams, seq: ++seq, room });
+  const u = new URL(location.href);
+  u.searchParams.set('room', room);
+  u.searchParams.set('keep', '1');
+  u.searchParams.delete('bots'); // los bots ya están en la sala
+  location.replace(u);
+}
 // Pausa saltable (Espacio). Dura al menos ms y, además, espera a que el presentador termine la frase
 // (máx. VOICE_EXTRA_MS más) para no cortarle. Al saltar con Espacio también se corta la voz.
 const VOICE_EXTRA_MS = 15000;
@@ -127,10 +157,15 @@ function validQuestions(data) {
   });
 }
 
-function setQuestions(qs, source) {
-  questions = qs;
-  qSource = source;
-  $('#qInfo').textContent = `${qs.length} preguntas${customPhrases.length ? ` + ${customPhrases.length} frases de dibujo` : ''} · ${source}`;
+// Banco + fichero privado (sin duplicados). En tests (?fast) se juegan todas y en orden.
+function refreshQuestions() {
+  const seen = new Set();
+  const pool = [...bank, ...extra].filter((q) => !seen.has(q.q) && seen.add(q.q));
+  questions = FAST < 1 ? pool : pickQuestions(pool, settings.quizCount);
+  qSource = extraName || 'banco';
+  const nPers = pool.filter((q) => q.about).length;
+  $('#qInfo').textContent = `${questions.length} por partida · banco ${pool.length - nPers}`
+    + `${nPers ? ` + ${nPers} personales` : ''}${customPhrases.length ? ` + ${customPhrases.length} frases` : ''}${extraName ? ` · ${extraName}` : ''}`;
   renderTeams();
 }
 
@@ -220,10 +255,16 @@ function initVoicePanel() {
 }
 
 async function initLobby() {
-  await net.remove(base);
+  // ?keep = vuelta al lobby tras Esc×2: se conservan los jugadores de la sala
+  if (P.has('keep')) {
+    const u = new URL(location.href);
+    u.searchParams.delete('keep');
+    history.replaceState(null, '', u);
+  } else await net.remove(base);
   renderQr();
   try {
-    setQuestions(validQuestions(await (await fetch('data/ejemplo.json')).json()), 'ejemplo');
+    bank = validQuestions(await (await fetch(FAST < 1 ? 'data/ejemplo.json' : 'data/preguntas.json')).json());
+    refreshQuestions();
   } catch (e) { $('#qInfo').textContent = 'No hay preguntas de ejemplo'; }
 
   $('#teamsSeg').addEventListener('click', (e) => {
@@ -235,6 +276,7 @@ async function initLobby() {
     publish({ phase: 'lobby' });
   });
   $('#secs').onchange = (e) => { settings.seconds = Number(e.target.value); };
+  $('#qCount').onchange = (e) => { settings.quizCount = Number(e.target.value); refreshQuestions(); };
   $('#voice').onchange = (e) => { settings.voice = e.target.checked; };
   $('#rQuiz').onchange = (e) => { settings.rounds.quiz = e.target.checked; renderTeams(); };
   $('#rDraw').onchange = (e) => { settings.rounds.draw = e.target.checked; renderTeams(); };
@@ -250,7 +292,7 @@ async function initLobby() {
   $('#qfile').onchange = async (e) => {
     const f = e.target.files[0];
     if (!f) return;
-    try { setQuestions(validQuestions(JSON.parse(await f.text())), f.name); } catch (err) { alert(err.message); }
+    try { extra = validQuestions(JSON.parse(await f.text())); extraName = f.name; refreshQuestions(); } catch (err) { alert(err.message); }
   };
   initVoicePanel();
   $('#startBtn').onclick = () => startGame();
@@ -284,7 +326,7 @@ function backToLobby() {
   scores = [0, 0, 0];
   ['answers', 'draw', 'drawCtl', 'guess', 'music', 'sleigh', 'sleighLive'].forEach((k) => net.remove(`${base}/${k}`));
   show('lobby');
-  renderTeams();
+  refreshQuestions(); // otra tanda para la siguiente partida
   publish({ phase: 'lobby' });
 }
 
@@ -318,6 +360,7 @@ async function startGame(only = null) {
 }
 
 async function roundQuiz() {
+  if (FAST === 1) markPlayed(questions);
   for (let i = 0; i < questions.length && running && !skipRound; i++) {
     await playQuestion(i);
     if (!running || skipRound) return;
@@ -381,8 +424,7 @@ async function playQuestion(i) {
   const options = order.map((k) => raw.options[k]);
   const correct = order.indexOf(raw.correct);
   const limitMs = Math.round(settings.seconds * 1000 * (FAST < 1 ? 0.4 : 1)); // en tests, margen para el simulador
-  const about = raw.about ? norm(raw.about) : null;
-  const excluded = activePlayers().filter(([, p]) => about && norm(p.name) === about).map(([id]) => id);
+  const excluded = []; // decisión: los protagonistas de las personales también juegan y puntúan ("about" solo marca la pregunta como personal)
   const common = { i, total: questions.length, text: raw.q, excluded };
 
   // 1) pregunta + lectura

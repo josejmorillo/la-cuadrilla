@@ -13,8 +13,10 @@ export function initBots({ net, base, getPlayers, getSettings, fast = false }) {
   const later = (ms, fn) => { const t = setTimeout(() => { timers.delete(t); fn(); }, ms); timers.add(t); };
   const isBot = (id) => !!getPlayers()[id]?.bot;
   let lastKey = '';
+  let cur = null; // último estado (para saber qué palabras ya ha sacado el equipo)
 
   net.onValue(`${base}/state`, (s) => {
+    cur = s;
     if (!s) return;
     const key = `${s.phase}|${s.i ?? ''}|${s.turnId ?? ''}`;
     if (key === lastKey) return;
@@ -57,25 +59,33 @@ export function initBots({ net, base, getPlayers, getSettings, fast = false }) {
     if (!fast && Math.random() < 0.1) later(rnd(0.3, 0.7) * limit, () => net.set(`${base}/drawCtl/${s.turnId}`, { r: 'pass' }));
   }
 
-  // Compañeros bot del dibujante: van acertando palabras, fallan alguna vez y no siempre terminan.
+  // Compañeros bot del dibujante: van sacando palabras que el equipo aún no tiene, fallan alguna vez
+  // (con texto ridículo) y no siempre aportan. Las palabras son del equipo: si otro se adelanta, no cuenta.
+  const SILLY = ['pato', 'nose', 'una cosa', 'mi suegra', 'kebab', 'ni idea', 'asdf'];
   function guess(s) {
     const limit = s.limitMs || 60000;
     for (const id of Object.values(s.guessers || {})) {
       if (!isBot(id)) continue;
-      const solves = fast || Math.random() < 0.8;
-      const words = solves ? WORDS_PER_PHRASE : Math.floor(rnd(0, WORDS_PER_PHRASE));
+      const tries = fast ? WORDS_PER_PHRASE : Math.floor(rnd(1, WORDS_PER_PHRASE + 1));
       const end = rnd(fast ? 0.1 : 0.2, fast ? 0.45 : 0.9) * limit;
       const events = [];
-      for (let w = 1; w <= words; w++) events.push({ at: (end * w) / words, word: true });
-      const nFails = Math.random() < 0.4 ? Math.ceil(rnd(0, fast ? 1 : 4)) : 0;
+      for (let w = 1; w <= tries; w++) events.push({ at: (end * w) / tries + rnd(0, 400), word: true });
+      const nFails = Math.random() < 0.4 ? Math.ceil(rnd(0, fast ? 1 : 3)) : 0;
       for (let f = 0; f < nFails; f++) events.push({ at: rnd(0.05, 1) * end, word: false });
       events.sort((a, b) => a.at - b.at);
-      const st = { found: Array(WORDS_PER_PHRASE).fill(false), fails: 0 };
+      const st = { found: {}, fails: 0, lastFail: '' };
       for (const ev of events) {
         later(ev.at, () => {
-          if (ev.word) st.found[st.found.indexOf(false)] = true; else st.fails++;
-          const done = st.found.every(Boolean);
-          net.set(`${base}/guess/${s.turnId}/${id}`, { found: [...st.found], fails: st.fails, ...(done ? { ms: Math.round(ev.at) } : {}) });
+          if (ev.word) {
+            const taken = { ...(cur?.turnId === s.turnId ? cur.words || {} : {}), ...st.found };
+            const j = [...Array(WORDS_PER_PHRASE).keys()].find((x) => taken[x] == null);
+            if (j == null) return;
+            st.found[j] = Math.round(ev.at);
+          } else {
+            st.fails++;
+            st.lastFail = SILLY[Math.floor(Math.random() * SILLY.length)];
+          }
+          net.set(`${base}/guess/${s.turnId}/${id}`, { found: { ...st.found }, fails: st.fails, lastFail: st.lastFail });
         });
       }
     }

@@ -17,7 +17,7 @@ export async function roundMusic(ctx) {
   const fast = ctx.FAST < 1;
   const song = songFor(fast);
   const clock = createClock(net);
-  audio ??= createMusicAudio();
+  audio ??= createMusicAudio({ song: true }); // precarga canción + percusión durante el tutorial
   audio.resume();
 
   try {

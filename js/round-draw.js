@@ -1,12 +1,12 @@
 // Ronda de dibujo (estilo ahorcado). Turnos alternos entre equipos: A1, B1, A2, B2…
 // El dibujante recibe una frase de 3 palabras ("Papá Noel en calzonas"); sus compañeros ven los huecos
-// (____ ____ en ________) y la escriben en el móvil. Cada palabra acertada se queda fijada en su móvil.
-// Puntúa cada compañero que acierta (más cuanto antes); cada intento fallido resta. Al final, clasificación
-// individual: los mejores y los paquetes.
+// (____ ____ en ________) y la escriben en el móvil. La PRIMERA persona que acierta una palabra se la
+// lleva: se rellena para todos y sale un aviso con su nombre. Cada intento fallido resta y se entera
+// todo el mundo. Al final, clasificación individual: los mejores y los paquetes.
 import { TEAMS, esc, fmtMs } from './common.js';
 import { fitCanvas, drawStrokes, watchSketch } from './sketch.js';
-import { turnJokes, rankJokes } from './jokes.js';
-import { DRAW_PHRASES, isValidPhrase, guessPoints, FAIL_PENALTY, DRAWER_BONUS, HINT_AT, pickHint, maskHtml, WORDS_PER_PHRASE } from './draw-words.js';
+import { turnJokes, rankJokes, wordJoke, failJoke } from './jokes.js';
+import { DRAW_PHRASES, isValidPhrase, wordPoints, FAIL_PENALTY, DRAWER_BONUS, HINT_AT, pickHint, maskHtml, parsePhrase, WORDS_PER_PHRASE } from './draw-words.js';
 
 // Orden alterno. Los equipos más pequeños repiten dibujante (desde el primero) para que todos dibujen
 // las mismas veces. Un equipo de 1 no juega: no tendría quien adivine.
@@ -18,15 +18,39 @@ export function turnOrder(teamMembers) {
   return out;
 }
 
-// Resultado de cada adivinador. guesses[id] = { found: [bool×3], fails, ms } (escrito por su móvil).
-export function scoreTurn(guesses, guessers, limitMs) {
+// Procesa los intentos que escriben los móviles: guess[id] = { found: { j: ms }, fails, lastFail }.
+// st = { words: { j: { id, ms } }, fails: { id: n } } se actualiza aquí. Devuelve las novedades en orden.
+// Si dos aciertan la misma palabra a la vez, se la lleva el de menor tiempo (según su móvil).
+// nowMs = tiempo del turno medido en la pantalla al recibirla (es el que puntúa: igual para todos).
+export function ingest(guess, st, guesserIds, limitMs, nowMs = null) {
+  const out = [];
+  for (let j = 0; j < WORDS_PER_PHRASE; j++) {
+    if (st.words[j]) continue;
+    let best = null;
+    for (const id of guesserIds) {
+      const ms = guess?.[id]?.found?.[j];
+      if (ms != null && ms <= limitMs + 500 && (!best || ms < best.ms)) best = { id, ms: Math.min(ms, limitMs) };
+    }
+    if (best) {
+      if (nowMs != null) best.ms = Math.min(Math.round(nowMs), limitMs);
+      st.words[j] = best;
+      out.push({ t: 'word', id: best.id, j, ms: best.ms });
+    }
+  }
+  for (const id of guesserIds) {
+    const f = guess?.[id]?.fails || 0;
+    for (let k = st.fails[id] || 0; k < f; k++) out.push({ t: 'fail', id, g: guess[id].lastFail || '' });
+    st.fails[id] = Math.max(st.fails[id] || 0, f);
+  }
+  return out;
+}
+
+// Puntos de cada adivinador: sus palabras (las que acertó primero) menos sus fallos.
+export function scoreTurn(st, guessers, limitMs) {
   return guessers.map(([id, p]) => {
-    const g = guesses?.[id] || {};
-    const words = Array.from({ length: WORDS_PER_PHRASE }, (_, j) => !!g.found?.[j]).filter(Boolean).length;
-    const ok = words === WORDS_PER_PHRASE && g.ms != null && g.ms <= limitMs + 500;
-    const ms = ok ? Math.min(g.ms, limitMs) : null;
-    const fails = g.fails || 0;
-    return { id, n: p.name, ok, ms, words, fails, pts: (ok ? guessPoints(ms, limitMs) : 0) - fails * FAIL_PENALTY };
+    const mine = Object.values(st.words).filter((w) => w.id === id).map((w) => w.ms);
+    const fails = st.fails[id] || 0;
+    return { id, n: p.name, words: mine.length, ms: mine, fails, pts: mine.reduce((a, ms) => a + wordPoints(ms, limitMs), 0) - fails * FAIL_PENALTY };
   });
 }
 
@@ -37,8 +61,10 @@ export function rankPlayers(stats) {
     .sort((a, b) => b.pts - a.pts || a.fails - b.fails || a.avg - b.avg);
 }
 
+const foundMap = (st) => Object.fromEntries(Object.keys(st.words).map((j) => [j, true]));
+
 export async function roundDraw(ctx) {
-  const { net, base, publish, settings, $, show, wait, sleep, speak, sfx, activePlayers, addScore, isRunning } = ctx;
+  const { publish, settings, $, show, wait, sleep, speak, sfx, activePlayers, addScore, isRunning } = ctx;
   const gsap = window.gsap;
   const limitMs = Math.round(settings.drawSecs * 1000 * (ctx.FAST < 1 ? 0.3 : 1));
   const custom = (ctx.phrases || []).filter(isValidPhrase);
@@ -55,11 +81,8 @@ export async function roundDraw(ctx) {
   const teamMembers = TEAMS.slice(0, settings.teams).map((_, ti) => activePlayers()
     .filter(([, p]) => p.team === ti).sort((a, b) => (a[1].joinedAt || 0) - (b[1].joinedAt || 0)));
   const order = turnOrder(teamMembers);
-  // Equipos con distinto nº de adivinadores: el total del equipo se escala al equipo más grande.
-  const maxGuessers = Math.max(1, ...teamMembers.map((m) => m.length - 1));
   const stats = {};
-  const stat = (id, p) => (stats[id] ||= { n: p.name, t: p.team, ok: 0, fails: 0, ms: [], pts: 0 });
-  teamMembers.flat().forEach(([id, p]) => stat(id, p));
+  teamMembers.flat().forEach(([id, p]) => { stats[id] = { n: p.name, t: p.team, ok: 0, fails: 0, ms: [], pts: 0 }; });
 
   for (let k = 0; k < order.length && isRunning(); k++) {
     const { ti, drawer: [drawerId, drawer] } = order[k];
@@ -77,9 +100,10 @@ export async function roundDraw(ctx) {
     $('#drawWho').style.color = team.color;
     $('#drawStamp').className = 'stamp';
     $('#drawStamp').innerHTML = '';
+    $('#drawToast').innerHTML = '';
     $('#drawMask').innerHTML = maskHtml(prompt);
     $('#drawMask').classList.remove('reveal');
-    $('#drawGuessers').innerHTML = guesserRows(guessers, {}, limitMs);
+    $('#drawGuessers').innerHTML = guesserRows(guessers, { words: {}, fails: {} }, limitMs);
     $('#drawJoke').innerHTML = '';
     $('#drawTimer').textContent = Math.round(limitMs / 1000);
     gsap.set('#drawBar', { width: '100%' });
@@ -90,45 +114,48 @@ export async function roundDraw(ctx) {
     speak(`Dibuja ${drawer.name}, de ${team.name}.`);
     gsap.from('#drawWho', { scale: 0, rotation: -10, duration: 0.6, ease: 'back.out(2)' });
     gsap.from('#drawMask .mw', { y: -40, opacity: 0, stagger: 0.08, duration: 0.4 });
-    for (let s = 4; s > 0; s--) {
+    for (let s = 4; s > 0 && isRunning(); s--) {
       $('#drawTimer').textContent = `${s}…`;
       sfx.tick();
       await sleep(1000);
     }
+    if (!isRunning()) return;
 
     // dibujo en directo + respuestas
     sfx.go();
     const res = await drawTurn(ctx, { common, guessers, limitMs, canvas, prompt });
-    const rows = scoreTurn(res.guesses, guessers, limitMs);
-    const okRows = rows.filter((r) => r.ok);
-    const bonus = okRows.length * DRAWER_BONUS;
+    if (!isRunning() || res.r === 'abort') return;
+    const { st } = res;
+    const rows = scoreTurn(st, guessers, limitMs);
+    const found = Object.keys(st.words).length;
+    const bonus = found * DRAWER_BONUS;
     rows.forEach((r) => {
       const s = stats[r.id];
-      s.pts += r.pts; s.fails += r.fails;
-      if (r.ok) { s.ok++; s.ms.push(r.ms); }
+      s.pts += r.pts; s.fails += r.fails; s.ok += r.words; s.ms.push(...r.ms);
     });
     stats[drawerId].pts += bonus;
-    const sum = rows.reduce((a, r) => a + r.pts, 0) + bonus;
-    const total = guessers.length ? Math.round(sum * (maxGuessers / guessers.length)) : 0;
+    const total = rows.reduce((a, r) => a + r.pts, 0) + bonus;
     addScore(ti, total);
-    const fastest = okRows.sort((a, b) => a.ms - b.ms)[0];
+    const first = Object.values(st.words).sort((a, b) => a.ms - b.ms)[0];
     const spammer = [...rows].sort((a, b) => b.fails - a.fails)[0];
-    const jokes = turnJokes({ drawerName: drawer.name, team: team.name, ok: okRows.length, of: rows.length, pass: res.r === 'pass', fastest, spammer: spammer && { n: spammer.n, f: spammer.fails } });
+    const name = (id) => guessers.find(([g]) => g === id)?.[1].name;
+    const jokes = turnJokes({ drawerName: drawer.name, team: team.name, ok: found, of: WORDS_PER_PHRASE, pass: res.r === 'pass',
+      fastest: first && { n: name(first.id), ms: first.ms }, spammer: spammer && { n: spammer.n, f: spammer.fails } });
 
     // resultado
-    const all = okRows.length === rows.length;
-    publish({ phase: 'draw-result', ...common, r: res.r, rows, bonus, total, jokes });
+    const all = found === WORDS_PER_PHRASE;
+    publish({ phase: 'draw-result', ...common, r: res.r, rows, found, bonus, total, jokes });
     ctx.renderMiniScores('#drawScores');
     const stamp = $('#drawStamp');
-    stamp.className = `stamp on ${okRows.length ? 'ok' : 'ko'}`;
-    stamp.innerHTML = all ? `¡PLENO!<small>+${total}</small>` : okRows.length ? `${okRows.length} DE ${rows.length}<small>${total >= 0 ? '+' : ''}${total}</small>`
-      : res.r === 'pass' ? `¡SE RINDE!<small>${total}</small>` : `¡NADIE!<small>${total}</small>`;
-    $('#drawMask').innerHTML = maskHtml(prompt, { reveal: true });
+    const sign = total >= 0 ? '+' : '';
+    stamp.className = `stamp on ${found ? 'ok' : 'ko'}`;
+    stamp.innerHTML = all ? `¡COMPLETA!<small>${sign}${total}</small>` : res.r === 'pass' ? `¡SE RINDE!<small>${sign}${total}</small>`
+      : found ? `${found} DE ${WORDS_PER_PHRASE}<small>${sign}${total}</small>` : `¡NADIE!<small>${sign}${total}</small>`;
+    $('#drawMask').innerHTML = maskHtml(prompt, { reveal: true, found: foundMap(st) });
     $('#drawMask').classList.add('reveal');
     $('#drawGuessers').innerHTML = resultRows(rows, drawer.name, bonus);
     gsap.fromTo(stamp, { scale: 3, rotation: -25, opacity: 0 }, { scale: 1, rotation: -8, opacity: 1, duration: 0.5, ease: 'back.out(1.8)' });
-    gsap.from('#drawMask .mw i', { rotationY: 90, stagger: 0.03, duration: 0.25 });
-    if (okRows.length) { sfx.correct(); window.confetti?.({ particleCount: all ? 120 : 60, spread: 70, origin: { x: 0.35, y: 0.6 } }); } else sfx.wrong();
+    if (found) { sfx.correct(); window.confetti?.({ particleCount: all ? 120 : 50, spread: 70, origin: { x: 0.35, y: 0.6 } }); } else sfx.wrong();
     await sleep(900);
     ctx.showJoke('#drawJoke', jokes);
     await wait(7000);
@@ -137,48 +164,69 @@ export async function roundDraw(ctx) {
   if (isRunning() && order.length) await showRanking(ctx, stats);
 }
 
-// Fila de progreso en directo de cada adivinador: palabras acertadas, fallos y tiempo.
-function guesserRows(guessers, guesses, limitMs) {
-  return guessers.map(([id, p]) => {
-    const g = guesses[id] || {};
-    const dots = Array.from({ length: WORDS_PER_PHRASE }, (_, j) => `<i class="${g.found?.[j] ? 'on' : ''}"></i>`).join('');
-    const done = g.ms != null && Array.from({ length: WORDS_PER_PHRASE }, (_, j) => g.found?.[j]).every(Boolean);
-    return `<li class="${done ? 'done' : ''}"><b>${esc(p.name)}</b><span class="dots">${dots}</span>`
-      + `<em>${done ? `✅ ${fmtMs(Math.min(g.ms, limitMs))}` : ''}${g.fails ? ` <u>❌×${g.fails}</u>` : ''}</em></li>`;
-  }).join('') || '<li class="empty">Nadie adivina 🤷</li>';
+// Fila en directo de cada adivinador: palabras que se ha llevado, fallos y puntos.
+function guesserRows(guessers, st, limitMs) {
+  return scoreTurn(st, guessers, limitMs).map((r) => `<li class="${r.words ? 'done' : ''} ${r.fails && !r.words ? 'ko' : ''}"><b>${esc(r.n)}</b>`
+    + `<em>${r.words ? `🟩×${r.words}` : ''}${r.fails ? ` <u>❌×${r.fails}</u>` : ''}</em>`
+    + `<i class="pts ${r.pts < 0 ? 'neg' : ''}">${r.pts >= 0 ? '+' : ''}${r.pts}</i></li>`).join('')
+    || '<li class="empty">Nadie adivina 🤷</li>';
 }
 
 function resultRows(rows, drawerName, bonus) {
-  return rows.map((r) => `<li class="${r.ok ? 'done' : 'ko'}"><b>${esc(r.n)}</b>`
-    + `<em>${r.ok ? `✅ ${fmtMs(r.ms)}` : `${r.words}/${WORDS_PER_PHRASE}`}${r.fails ? ` <u>❌×${r.fails}</u>` : ''}</em>`
+  return rows.map((r) => `<li class="${r.words ? 'done' : 'ko'}"><b>${esc(r.n)}</b>`
+    + `<em>${r.words ? `🟩×${r.words}` : 'nada'}${r.fails ? ` <u>❌×${r.fails}</u>` : ''}</em>`
     + `<i class="pts ${r.pts < 0 ? 'neg' : ''}">${r.pts >= 0 ? '+' : ''}${r.pts}</i></li>`).join('')
     + `<li class="drawer"><b>✏️ ${esc(drawerName)}</b><em>${bonus ? 'bonus de dibujante' : 'nadie le entiende'}</em><i class="pts">+${bonus}</i></li>`;
 }
 
-// Espera a que acierten todos, el dibujante se rinda (o P en el portátil) o se acabe el tiempo.
-// Las pistas de letras se publican al HINT_AT del tiempo.
+// Avisos en la pantalla: uno detrás de otro, ~2,4 s cada uno.
+function toaster($) {
+  const queue = [];
+  let busy = false;
+  const next = () => {
+    const ev = queue.shift();
+    if (!ev) { busy = false; return; }
+    busy = true;
+    const el = $('#drawToast');
+    el.innerHTML = `<div class="toast ${ev.t}">${ev.t === 'word' ? '🎯' : '💩'} ${esc(ev.joke)}</div>`;
+    window.gsap.fromTo(el.firstChild, { y: -40, scale: 0.6, opacity: 0 }, { y: 0, scale: 1, opacity: 1, duration: 0.35, ease: 'back.out(2)' });
+    setTimeout(next, 2400);
+  };
+  return { push(ev) { queue.push(ev); if (!busy) next(); }, clear() { queue.length = 0; } };
+}
+
+// Espera a que se completen las 3 palabras, el dibujante se rinda (o P en el portátil), se acabe el
+// tiempo o se aborte la partida (Esc). Las pistas de letras se publican al HINT_AT del tiempo.
 function drawTurn(ctx, { common, guessers, limitMs, canvas, prompt }) {
   const { net, base, $, sfx, publish } = ctx;
   const { turnId } = common;
+  const words = parsePhrase(prompt).filter((t) => !t.stop).map((t) => t.w);
+  const ids = guessers.map(([id]) => id);
+  const nameOf = (id) => guessers.find(([g]) => g === id)?.[1].name || '¿?';
   return new Promise((resolve) => {
     const t0 = performance.now();
     const startedAt = Date.now();
     let done = false;
-    let guesses = {};
+    const st = { words: {}, fails: {} };
     const hints = [];
-    publish({ phase: 'draw', ...common, startedAt, hints });
+    const events = [];
+    let evK = 0;
+    const toast = toaster($);
+    const pub = () => publish({ phase: 'draw', ...common, startedAt, hints: [...hints], words: st.words, events: events.slice(-8) });
+    pub();
     const sketch = watchSketch(net, `${base}/draw/${turnId}/s`, canvas);
     const bar = window.gsap.to('#drawBar', { width: '0%', duration: limitMs / 1000, ease: 'none' });
     let lastSec = Math.ceil(limitMs / 1000);
+    $('#drawTimer').textContent = lastSec;
+    const repaint = () => $('#drawMask').innerHTML = maskHtml(prompt, { hints, found: foundMap(st) });
     const hintTimers = HINT_AT.map((f) => setTimeout(() => {
       const h = pickHint(prompt, hints);
       if (!h || done) return;
       hints.push(h);
-      $('#drawMask').innerHTML = maskHtml(prompt, { hints });
+      repaint();
       sfx.pop?.();
-      publish({ phase: 'draw', ...common, startedAt, hints: [...hints] });
+      pub();
     }, limitMs * f));
-    const allDone = () => guessers.length > 0 && scoreTurn(guesses, guessers, limitMs).every((r) => r.ok);
     const finish = (r) => {
       if (done) return;
       done = true;
@@ -186,13 +234,16 @@ function drawTurn(ctx, { common, guessers, limitMs, canvas, prompt }) {
       clearInterval(iv);
       hintTimers.forEach(clearTimeout);
       bar.kill();
+      toast.clear();
+      $('#drawToast').innerHTML = '';
       unsubCtl();
       unsubGuess();
       document.removeEventListener('keydown', onKey);
+      window.removeEventListener('lc-abort', onAbort);
       ctx.setSkip(null);
       const strokes = sketch.strokes();
       sketch.stop();
-      resolve({ r, ms, strokes, guesses });
+      resolve({ r, ms, strokes, st });
     };
     const iv = setInterval(() => {
       const left = Math.ceil((limitMs - (performance.now() - t0)) / 1000);
@@ -206,19 +257,26 @@ function drawTurn(ctx, { common, guessers, limitMs, canvas, prompt }) {
     const unsubCtl = net.onValue(`${base}/drawCtl/${turnId}`, (v) => { if (v?.r === 'pass') finish('pass'); });
     const unsubGuess = net.onValue(`${base}/guess/${turnId}`, (v) => {
       if (done) return;
-      const before = guesses;
-      guesses = v || {};
-      $('#drawGuessers').innerHTML = guesserRows(guessers, guesses, limitMs);
-      // sonido por cada novedad: acierto completo o fallo
-      for (const [id] of guessers) {
-        const a = before[id] || {}; const b = guesses[id] || {};
-        if ((b.fails || 0) > (a.fails || 0)) sfx.wrong();
-        else if (b.ms != null && a.ms == null) sfx.correct();
+      const news = ingest(v || {}, st, ids, limitMs, performance.now() - t0);
+      if (!news.length) return;
+      for (const ev of news) {
+        const n = nameOf(ev.id);
+        const others = [common.drawerName, ...guessers.filter(([g]) => g !== ev.id).map(([, p]) => p.name)];
+        const joke = ev.t === 'word' ? wordJoke(n, words[ev.j]) : failJoke(n, String(ev.g).slice(0, 24), FAIL_PENALTY, others[Math.floor(Math.random() * others.length)]);
+        const full = { k: ++evK, t: ev.t, id: ev.id, n, team: common.team, j: ev.j ?? null, joke };
+        events.push(full);
+        toast.push(full);
+        if (ev.t === 'word') sfx.correct(); else sfx.wrong();
       }
-      if (allDone()) setTimeout(() => finish('done'), 600);
+      repaint();
+      $('#drawGuessers').innerHTML = guesserRows(guessers, st, limitMs);
+      pub();
+      if (Object.keys(st.words).length === WORDS_PER_PHRASE) setTimeout(() => finish('done'), 1500);
     });
     const onKey = (e) => { if (e.code === 'KeyP') finish('pass'); };
+    const onAbort = () => finish('abort');
     document.addEventListener('keydown', onKey);
+    window.addEventListener('lc-abort', onAbort);
     ctx.setSkip(null); // Espacio no hace nada aquí: un toque accidental no debe costar el dibujo
   });
 }
@@ -240,7 +298,7 @@ async function showRanking(ctx, stats) {
     const pos = ranked.indexOf(r) + 1;
     const t = TEAMS[r.t] || TEAMS[0];
     return `<li style="--c:${t.color}"><span class="pos">${pos}º</span><b>${esc(r.n)}</b>`
-      + `<span class="st">${r.ok} ✅ · ${r.fails} ❌${Number.isFinite(r.avg) ? ` · ${fmtMs(r.avg).replace(/,(\d)\d\d/, ',$1')}` : ''}</span><i>${r.pts}</i></li>`;
+      + `<span class="st">${r.ok} 🟩 · ${r.fails} ❌${Number.isFinite(r.avg) ? ` · ${fmtMs(r.avg).replace(/,(\d)\d\d/, ',$1')}` : ''}</span><i>${r.pts}</i></li>`;
   };
   $('#rankBest').innerHTML = best.map(row).join('');
   $('#rankWorst').innerHTML = worst.map(row).join('') || '<li class="empty">Aquí no hay paquetes… de momento</li>';

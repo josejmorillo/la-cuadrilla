@@ -43,14 +43,14 @@
   </section>
 
   <section id="vDraw" class="pv draw-v">
-    <div class="dp-prompt" id="dpPrompt"></div>
+    <div class="dp-head"><div class="dp-prompt" id="dpPrompt"></div><span class="p-timer" id="dpTimer"></span></div>
     <canvas class="dp-canvas" id="dpCanvas"></canvas>
     <div class="dp-tools" id="dpTools"></div>
     <div class="dp-actions solo"><button class="dp-pass" id="dpPass">🏳️ Me rindo</button></div>
   </section>
 
   <section id="vWatch" class="pv draw-v">
-    <h2 class="watch-title" id="wTitle"></h2>
+    <div class="watch-head"><h2 class="watch-title" id="wTitle"></h2><span class="p-timer" id="wTimer"></span></div>
     <p class="watch-sub" id="wSub"></p>
     <div class="mask small" id="wMask"></div>
     <form class="guess-form" id="wForm" autocomplete="off">
@@ -71,6 +71,8 @@
   <section id="vAnswer" class="pv">
     <div class="pad-grid" id="padGrid"></div>
   </section>
+
+  <div class="p-toast" id="pToast"></div>
 
   <script src="vendor/gsap.min.js"></script>
   <script type="module" src="js/play.js"></script>

@@ -42,6 +42,7 @@
           <label><input type="checkbox" id="rSleigh" checked> 🦌 Renos</label>
         </span>
         <label class="ctl">❓ Segundos <select id="secs"><option>6</option><option>8</option><option selected>10</option><option>15</option></select></label>
+        <label class="ctl">❓ Nº <select id="qCount"><option>8</option><option>10</option><option selected>12</option><option>15</option><option>20</option></select></label>
         <label class="ctl">✏️ Segundos <select id="drawSecs"><option>45</option><option selected>60</option><option>90</option></select></label>
         <label class="ctl"><input type="checkbox" id="voice" checked> Voz</label>
         <button type="button" class="ctl voice-btn" id="voiceBtn" title="Voz expresiva con ElevenLabs">🎙️ <span id="voiceState">Voz pro</span></button>
@@ -79,6 +80,7 @@
         <div class="easel">
           <canvas id="drawCanvas"></canvas>
           <div class="stamp" id="drawStamp"></div>
+          <div class="draw-toast" id="drawToast"></div>
         </div>
         <aside class="draw-side">
           <span class="kicker">Dibuja</span>
@@ -87,7 +89,7 @@
           <div class="fuse on draw-fuse"><div class="fuse-bar" id="drawBar"><span class="spark">✸</span></div></div>
           <div class="mask" id="drawMask"></div>
           <ul class="guessers" id="drawGuessers"></ul>
-          <p class="draw-keys">P = se rinde · N = siguiente ronda</p>
+          <p class="draw-keys">P = se rinde · N = siguiente ronda · Esc ×2 = salir al lobby</p>
         </aside>
       </div>
       <div class="joke" id="drawJoke"></div>

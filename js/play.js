@@ -3,7 +3,7 @@ import { createNet } from './net.js';
 import { TEAMS, OPTIONS, fmtMs, esc } from './common.js';
 import { personalLine } from './jokes.js';
 import { COLORS, WIDTHS, fitCanvas, drawStrokes, watchSketch } from './sketch.js';
-import { contentKeys, checkGuess, maskHtml, key, LOCK_MS, FAIL_PENALTY, WORDS_PER_PHRASE } from './draw-words.js';
+import { contentKeys, classifyGuess, maskHtml, key, LOCK_MS, FAIL_PENALTY, WORDS_PER_PHRASE } from './draw-words.js';
 import { renderMusicPhase, stopMusicPad } from './music-pad.js';
 import { renderSleighPhase, stopSleighPad } from './sleigh-pad.js';
 
@@ -117,6 +117,7 @@ function stopDraw() {
 
 function renderPad() {
   view('vDraw');
+  turnClock();
   if (pad?.turnId === state.turnId) return;
   stopDraw();
   pad = createPad(state.turnId, state.prompt);
@@ -194,6 +195,8 @@ function createPad(turnId, prompt) {
 }
 
 // Pistas tal como llegan de Firebase (arrays u objetos) → [[palabra, letra], …]
+// Palabras ya acertadas por el equipo (Firebase puede devolverlas como array con huecos)
+const wordsOf = (st) => Object.entries(st.words || {}).filter(([, v]) => v).map(([j]) => j);
 const hintsOf = (st) => Object.values(st.hints || {}).map((h) => [Number(h[0]), Number(h[1])]);
 
 function renderWatch(rival) {
@@ -203,29 +206,77 @@ function renderWatch(rival) {
   $('#wSub').innerHTML = rival
     ? `${esc(state.drawerName)} tiene que dibujar <b>${esc(state.prompt)}</b>`
     : `Dibuja <b>${esc(state.drawerName)}</b> · ${WORDS_PER_PHRASE} palabras, sin tildes ni artículos`;
+  turnClock();
   if (!rival) renderGuess();
+  else $('#wMask').innerHTML = maskHtml(state.prompt, { hints: hintsOf(state), found: Object.fromEntries(wordsOf(state).map((j) => [j, true])) });
   if (watcher?.turnId === state.turnId) return;
   stopDraw();
   watcher = watchSketch(net, `${base}/draw/${state.turnId}/s`, $('#wCanvas'));
   watcher.turnId = state.turnId;
 }
 
+// ---------- temporizador local del turno (reloj del móvil: no depende de la hora de la pantalla) ----------
+let clock = null;
+function turnClock() {
+  if (clock?.turnId !== state.turnId) {
+    clearInterval(clock?.iv);
+    const t0 = performance.now();
+    const limit = state.limitMs || 60000;
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((limit - (performance.now() - t0)) / 1000));
+      document.querySelectorAll('.p-timer').forEach((el) => { el.textContent = `⏱ ${left}`; el.classList.toggle('hurry', left <= 10); });
+    };
+    clock = { turnId: state.turnId, t0, iv: setInterval(tick, 250) };
+    tick();
+  }
+  return clock.t0;
+}
+function stopClock() { clearInterval(clock?.iv); clock = null; }
+
+// ---------- avisos en directo: quién acierta o falla cada palabra ----------
+let seenEv = { turnId: null, k: 0 };
+function showEvents() {
+  if (seenEv.turnId !== state.turnId) seenEv = { turnId: state.turnId, k: 0 };
+  const evs = Object.values(state.events || {}).filter((e) => e.k > seenEv.k).sort((a, b) => a.k - b.k);
+  if (!evs.length) return;
+  seenEv.k = evs[evs.length - 1].k;
+  for (const ev of evs) {
+    if (ev.id === pid) continue; // lo tuyo ya lo ves en tu feedback
+    const el = document.createElement('div');
+    el.className = `toast ${ev.t}`;
+    el.textContent = `${ev.t === 'word' ? '🎯' : '💩'} ${ev.joke}`;
+    $('#pToast').append(el);
+    gsap.fromTo(el, { y: -30, opacity: 0, scale: 0.7 }, { y: 0, opacity: 1, scale: 1, duration: 0.3, ease: 'back.out(2)' });
+    setTimeout(() => gsap.to(el, { opacity: 0, y: -20, duration: 0.3, onComplete: () => el.remove() }), 3200);
+    if (state.team === me.team) buzz(ev.t === 'word' ? 40 : [80, 60, 80]);
+  }
+}
+
 // ---------- adivinar (compañeros del dibujante) ----------
-// La comprobación se hace aquí (reloj local, como en las preguntas); la pantalla solo suma.
+// Se comprueba aquí (reloj local, como en las preguntas). Las palabras son del EQUIPO: la pantalla decide
+// quién acertó cada una primero y la publica en state.words; aquí se mezcla con lo propio aún no confirmado.
 let guess = null;
+const teamFound = () => {
+  const f = {};
+  wordsOf(state).forEach((j) => { f[j] = true; });
+  Object.keys(guess?.mine || {}).forEach((j) => { f[j] = true; });
+  return f;
+};
 
 function renderGuess() {
   if (guess?.turnId !== state.turnId) {
-    const keys = contentKeys(state.prompt);
-    guess = { turnId: state.turnId, keys, found: keys.map(() => false), fails: 0, ms: null, t0: performance.now(), lock: 0 };
+    guess = { turnId: state.turnId, keys: contentKeys(state.prompt), mine: {}, fails: 0, lastFail: '', t0: turnClock(), lock: 0 };
     $('#wIn').value = '';
     $('#wIn').readOnly = false;
     $('#wFb').textContent = '';
     $('#wFb').className = 'guess-fb';
     $('#wForm').onsubmit = (e) => { e.preventDefault(); submitGuess(); };
   }
-  $('#wMask').innerHTML = maskHtml(state.prompt, { hints: hintsOf(state), found: guess.found });
-  $('#wForm').hidden = guess.ms != null;
+  const found = teamFound();
+  $('#wMask').innerHTML = maskHtml(state.prompt, { hints: hintsOf(state), found });
+  const complete = Object.keys(found).length >= WORDS_PER_PHRASE;
+  if (complete && !$('#wForm').hidden) feedback('🎉 ¡Frase completa!', 'ok');
+  $('#wForm').hidden = complete;
 }
 
 function feedback(text, cls) {
@@ -235,36 +286,33 @@ function feedback(text, cls) {
 }
 
 function submitGuess() {
-  if (!guess || state?.phase !== 'draw' || guess.turnId !== state.turnId || guess.ms != null) return;
+  if (!guess || state?.phase !== 'draw' || guess.turnId !== state.turnId) return;
   const now = performance.now();
   if (now < guess.lock) return;
   const txt = $('#wIn').value;
   if (!key(txt)) return;
-  const got = checkGuess(txt, guess.keys, guess.found);
+  const { got, dup } = classifyGuess(txt, guess.keys, teamFound());
   $('#wIn').value = '';
   if (got.length) {
-    got.forEach((j) => { guess.found[j] = true; });
-    if (guess.found.every(Boolean)) {
-      guess.ms = Math.round(now - guess.t0);
-      feedback(`🎉 ¡Acertado en ${fmtMs(guess.ms)}!`, 'ok');
-      buzz([40, 40, 40]);
-    } else {
-      const left = guess.found.filter((f) => !f).length;
-      feedback(`✅ ¡Bien! Te falta${left > 1 ? 'n' : ''} ${left}`, 'ok');
-      buzz(40);
-    }
+    const ms = Math.round(now - guess.t0);
+    got.forEach((j) => { guess.mine[j] = ms; });
+    feedback(`✅ ¡${got.length > 1 ? `${got.length} palabras` : 'Palabra'} para ti!`, 'ok');
+    buzz([40, 40, 40]);
+  } else if (dup) {
+    feedback('🤷 Esa ya la tenéis', '');
   } else {
     guess.fails++;
+    guess.lastFail = txt.trim().slice(0, 24);
     guess.lock = now + LOCK_MS;
-    feedback(`❌ Nada de nada (−${FAIL_PENALTY}). Bloqueado ${LOCK_MS / 1000} s`, 'ko');
+    feedback(`❌ Nada de nada (−${FAIL_PENALTY}). Tu equipo se ha enterado`, 'ko');
     buzz(300);
     $('#wIn').readOnly = true; // readOnly y no disabled: así no se cierra el teclado
     $('#vWatch').classList.add('locked');
     setTimeout(() => { $('#wIn').readOnly = false; $('#vWatch').classList.remove('locked'); }, LOCK_MS);
   }
-  net.set(`${base}/guess/${guess.turnId}/${pid}`, { found: guess.found, fails: guess.fails, ...(guess.ms != null ? { ms: guess.ms } : {}) });
+  if (got.length || !dup) net.set(`${base}/guess/${guess.turnId}/${pid}`, { found: guess.mine, fails: guess.fails, lastFail: guess.lastFail });
   renderGuess();
-  if (guess.ms == null) $('#wIn').focus();
+  if (!$('#wForm').hidden) $('#wIn').focus();
 }
 
 function renderDrawPhase(team) {
@@ -277,17 +325,19 @@ function renderDrawPhase(team) {
       if (mine) return msg('✍️', '¡Prepárate!', `Dibuja <b>${esc(state.drawerName)}</b>.<br>Escribe la frase en cuanto la pilles: cada fallo resta.<span class="mask small">${maskHtml(state.prompt)}</span>`);
       return msg('🤫', `Dibuja ${state.drawerName} (${t.name})`, `Tiene que dibujar <b>${esc(state.prompt)}</b><br>Ni una palabra.`);
     case 'draw':
+      $('#pToast').classList.toggle('bottom', isDrawer); // a quien dibuja no le tapa la frase ni el reloj
+      showEvents();
       return isDrawer ? renderPad() : renderWatch(!mine);
     case 'draw-result': {
       const rows = Object.values(state.rows || {});
       const r = rows.find((x) => x.id === pid);
-      const okN = rows.filter((x) => x.ok).length;
-      const list = `<span class="sum-list">${rows.map((x) => `<span class="sum-row ${x.ok ? '' : 'culprit'}" style="--c:${t.color}"><b>${esc(x.n)}</b> · ${x.ok ? `✅ ${fmtMs(x.ms)}` : `${x.words}/${WORDS_PER_PHRASE}`}${x.fails ? ` · ❌×${x.fails}` : ''} · <b>${x.pts >= 0 ? '+' : ''}${x.pts}</b></span>`).join('')}</span>`;
+      const sign = (v) => (v >= 0 ? `+${v}` : `${v}`);
+      const list = `<span class="sum-list">${rows.map((x) => `<span class="sum-row ${x.words ? '' : 'culprit'}" style="--c:${t.color}"><b>${esc(x.n)}</b> · ${x.words ? `🟩×${x.words}` : 'nada'}${x.fails ? ` · ❌×${x.fails}` : ''} · <b>${sign(x.pts)}</b></span>`).join('')}</span>`;
       const jokes = Object.values(state.jokes || {}).map(jokeHtml).join('');
-      const was = `Era: <b>${esc(state.prompt)}</b>`;
-      if (r) return msg(r.ok ? '✅' : '❌', r.ok ? `¡Acertado! ${r.pts >= 0 ? '+' : ''}${r.pts}` : `¡Nooo! ${r.pts}`, `${was}${list}${jokes}`);
-      if (isDrawer) return msg(okN ? '🎨' : '🙈', okN ? `Te han entendido ${okN} · +${state.bonus}` : 'Nadie te ha entendido', `${was}${list}${jokes}`);
-      return msg(t.emoji, `${t.name}: ${state.total >= 0 ? '+' : ''}${state.total}`, `${was}${list}${jokes}`);
+      const was = `Era: <b>${esc(state.prompt)}</b> · ${state.found}/${WORDS_PER_PHRASE}`;
+      if (r) return msg(r.pts > 0 ? '✅' : r.fails ? '💩' : '😶', r.words ? `${r.words} palabra${r.words > 1 ? 's' : ''} · ${sign(r.pts)}` : r.fails ? `Paquete · ${sign(r.pts)}` : 'Ni una', `${was}${list}${jokes}`);
+      if (isDrawer) return msg(state.found ? '🎨' : '🙈', state.found ? `Han sacado ${state.found} · +${state.bonus}` : 'Nadie te ha entendido', `${was}${list}${jokes}`);
+      return msg(t.emoji, `${t.name}: ${sign(state.total)}`, `${was}${list}${jokes}`);
     }
     case 'draw-rank': {
       const ranking = Object.values(state.ranking || {});
@@ -295,7 +345,7 @@ function renderDrawPhase(team) {
       const r = ranking[pos - 1];
       const half = ranking.length >= 6 ? 3 : Math.ceil(ranking.length / 2);
       const paquete = pos > half && pos > ranking.length - 3;
-      const rows = ranking.map((x, k) => `<span class="sum-row ${x.id === pid ? 'me' : ''}" style="--c:${TEAMS[x.t]?.color || '#999'}"><b>${k + 1}º ${esc(x.n)}</b> · ${x.ok} ✅ · ${x.fails} ❌ · <b>${x.pts}</b></span>`).join('');
+      const rows = ranking.map((x, k) => `<span class="sum-row ${x.id === pid ? 'me' : ''}" style="--c:${TEAMS[x.t]?.color || '#999'}"><b>${k + 1}º ${esc(x.n)}</b> · ${x.ok} 🟩 · ${x.fails} ❌ · <b>${x.pts}</b></span>`).join('');
       const jokes = Object.values(state.jokes || {}).map(jokeHtml).join('');
       if (!r) return msg('✏️', 'Clasificación del dibujo', `<span class="sum-list">${rows}</span>${jokes}`);
       return msg(pos === 1 ? '🏆' : paquete ? '📦' : '✏️', pos === 1 ? '¡El mejor dibujando!' : paquete ? `${pos}º… ¡paquete!` : `Has quedado ${pos}º`, `<span class="sum-list">${rows}</span>${jokes}`);
@@ -358,7 +408,7 @@ function render() {
   document.body.style.setProperty('--team', team.color);
   $('#meName').textContent = me.name;
   $('#meTeam').textContent = `${team.emoji} ${team.name}`;
-  if (state.phase !== 'draw') stopDraw();
+  if (state.phase !== 'draw') { stopDraw(); stopClock(); }
   if (state.phase.startsWith('draw')) return renderDrawPhase(team);
   if (state.phase.startsWith('music')) return renderMusicPhase({ state, pid, me, net, base, msg, view });
   stopMusicPad();

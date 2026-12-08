@@ -65,7 +65,7 @@ Object.assign(T, {
   ],
   turnSome: [
     'Unos lo han pillado y otros siguen mirando el dibujo como vacas al tren.',
-    '{k} de {m}. En {team} hay dos velocidades: la buena y la vuestra.',
+    '{k} de {m} palabras. En {team} hay dos velocidades: la buena y la vuestra.',
     'Medio equipo ha acertado. La otra mitad, [sarcastic] aportando ambiente.',
   ],
   turnNone: [
@@ -79,13 +79,32 @@ Object.assign(T, {
     '{n} ha tirado la toalla. La toalla tampoco sabía qué era aquello.',
   ],
   turnFast: [
-    '{g} lo ha escrito en {s}. [suspicious] Que alguien le revise el móvil.',
-    '¡{g} en {s}! Más rápido que el cuñado cuando llega la cuenta.',
+    '{g} ha sacado la primera en {s}. [suspicious] Que alguien le revise el móvil.',
+    '¡{g}, primera palabra en {s}! Más rápido que el cuñado cuando llega la cuenta.',
   ],
   turnSpam: [
     '{g} ha fallado {f} veces. [sarcastic] Escribir a ciegas también es un deporte.',
     '{g}: {f} fallos. Más intentos que el cuñado aparcando.',
     '{g} lleva {f} fallos. El autocorrector ha pedido la baja.',
+  ],
+  evWord: [
+    '{n}, sabelotodo oficial: «{w}». Ni ni ni.',
+    'No penséis, seguid a {n}.',
+    '«{w}», por cortesía de {n}. De nada.',
+    '{n} ha sacado «{w}». El resto, tomando apuntes.',
+    '¡{n}! ¡«{w}»! Que alguien le dé un polvorón.',
+    '{n} acierta «{w}» y el equipo aplaude por obligación.',
+    '«{w}». {n} ya se lo está creyendo. Paciencia.',
+  ],
+  evFail: [
+    'Agradeced a {n} los −{p} puntos. Por paquete.',
+    'Pobre {n}: en el fútbol le elegían el último.',
+    'Matadle, es por un bien mayor. — {m}',
+    '{n} ha escrito «{g}». Sin comentarios.',
+    '«{g}», dice {n}. −{p}. El equipo ya mira el contrato.',
+    '−{p} por cortesía de {n}. Aplausos irónicos.',
+    '{n} teclea con los codos. −{p}.',
+    '{m} pide el cambio de {n}. Petición registrada.',
   ],
   rankBest: [
     '{n}, el mejor de la ronda. [suspicious] Demasiado bueno para ser legal.',
@@ -163,6 +182,10 @@ export function turnJokes(r) {
   else if (r.fastest && r.ok) out.push(pick('turnFast', { g: r.fastest.n, s: fmtMs(r.fastest.ms) }));
   return out;
 }
+
+// Avisos en directo (pantalla y móviles) cuando alguien acierta o falla una palabra.
+export const wordJoke = (n, w) => pick('evWord', { n, w });
+export const failJoke = (n, g, p, m) => pick('evFail', { n, g: g || '…', p, m: m || 'El equipo' });
 
 // Clasificación final de la ronda: elogio al primero y pulla al último.
 export function rankJokes(best, worst) {

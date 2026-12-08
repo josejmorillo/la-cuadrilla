@@ -1,8 +1,27 @@
-// Sonido de la ronda de música (WebAudio sintetizado, sin ficheros): instrumentos de villancico,
-// melodía tipo caja de música, bajo "oom-pah" y claqueta. Se usa en la pantalla y en los móviles.
-import { freq, beatAt, CHORD_NOTES } from './music-core.js';
+// Sonido de la ronda de música: instrumentos de villancico, melodía (celesta), bajo "oom-pah" y claqueta.
+// Usa muestras grabadas de assets/music/ (ver CREDITS.md; se generan con tools/build-music-samples.sh) y,
+// mientras no han cargado o si fallan, el sintetizado de siempre. Se usa en la pantalla y en los móviles.
+//
+// Latencia: las muestras se descargan y decodifican de antemano (en memoria); un golpe es un
+// AudioBufferSourceNode que arranca en el mismo instante que antes el oscilador. Al decodificar se mide
+// dónde empieza de verdad el sonido (relleno del mp3) y se arranca desde ahí.
+import { freq, beatAt, CHORD_NOTES, INSTRUMENTS, SONG_FULL } from './music-core.js';
 
-export function createMusicAudio() {
+const BASE = new URL('../assets/music/', import.meta.url);
+// Volumen de cada muestra (están normalizadas a 0 dB) para que empasten entre sí y con la canción.
+const GAIN = { zambomba: 0.8, pandereta: 0.55, botella: 0.6, triangulo: 0.45, castanuelas: 0.6, cascabeles: 0.45 };
+const MEL = 0.42; const BASS = 0.55; const CHORD = 0.16;
+
+// Notas MIDI que usa la canción (para precargar solo esas).
+function songNotes() {
+  const mel = new Set(SONG_FULL.melody.map(([, m]) => m));
+  const bas = new Set(); const chd = new Set();
+  for (const [b, c] of Object.values(CHORD_NOTES)) { bas.add(b); c.forEach((m) => chd.add(m)); }
+  return [...[...mel].map((m) => `song/mel${m}`), ...[...bas].map((m) => `song/bas${m}`), ...[...chd].map((m) => `song/chd${m}`)];
+}
+
+// song: true en la pantalla (canción + repetición); los móviles solo cargan la percusión.
+export function createMusicAudio({ song = false } = {}) {
   const AC = window.AudioContext || window.webkitAudioContext;
   const ac = new AC();
   const out = ac.createGain();
@@ -13,6 +32,37 @@ export function createMusicAudio() {
   for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
 
   const resume = () => { if (ac.state !== 'running') ac.resume(); };
+
+  // ---------- muestras ----------
+  const samples = {}; // nombre → { buf, off }
+  async function load(name) {
+    try {
+      const res = await fetch(new URL(`${name}.mp3`, BASE));
+      if (!res.ok) return;
+      const raw = await res.arrayBuffer();
+      const buf = await new Promise((ok, ko) => ac.decodeAudioData(raw, ok, ko)); // forma con callbacks: Safari antiguo
+      const d = buf.getChannelData(0);
+      let peak = 0;
+      for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
+      let i = 0;
+      while (i < d.length && Math.abs(d[i]) < peak * 0.03) i++;
+      samples[name] = { buf, off: Math.max(0, i - 16) / buf.sampleRate };
+    } catch { /* sin muestra: se usa el sintetizado */ }
+  }
+  const names = [...INSTRUMENTS.map((x) => x.id), ...(song ? songNotes() : [])];
+  const loaded = Promise.all(names.map(load));
+  // Reproduce una muestra; false si no está (para caer al sintetizado).
+  function sample(dest, name, t, vol) {
+    const s = samples[name];
+    if (!s) return false;
+    const src = ac.createBufferSource();
+    src.buffer = s.buf;
+    const g = ac.createGain();
+    g.gain.value = vol;
+    src.connect(g).connect(dest);
+    src.start(t, s.off);
+    return true;
+  }
 
   function env(dest, t, vol, attack, decay) {
     const g = ac.createGain();
@@ -65,10 +115,15 @@ export function createMusicAudio() {
 
   // Golpe de un instrumento ahora (when = 0) o en un instante absoluto del AudioContext.
   function hit(id, when = 0, vol = 1, dest = out) {
-    (INST[id] || INST.pandereta)(dest, when || ac.currentTime, vol);
+    const t = when || ac.currentTime;
+    const key = INST[id] ? id : 'pandereta';
+    if (!sample(dest, key, t, (GAIN[key] ?? 0.6) * vol)) return INST[key](dest, t, vol);
+    if (key === 'castanuelas') sample(dest, key, t + 0.032, GAIN[key] * 0.7 * vol); // "ria": doble golpe
+    if (key === 'zambomba') INST.zambomba(dest, t, 0.45 * vol); // la tumba da el golpe; el "rrrum" lo pone el sinte
   }
 
-  function bell(d, t, m, dur, vol) { // melodía: caja de música
+  function bell(d, t, m, dur, vol) { // melodía: celesta (o caja de música sintetizada)
+    if (sample(d, `song/mel${m}`, t, vol * (MEL / 0.22))) return;
     const f = freq(m);
     osc(d, t, f, 'sine', vol, 0.005, Math.max(0.4, dur * 1.3));
     osc(d, t, f * 2, 'sine', vol * 0.25, 0.003, 0.5);
@@ -94,13 +149,14 @@ export function createMusicAudio() {
       if (b < fromBeat) return;
       const [bass, chord] = CHORD_NOTES[name];
       const tb = at(beatAt(song, b));
-      osc(g, tb, freq(bass), 'triangle', 0.32, 0.01, spb * 0.9);
-      chord.forEach((m) => osc(g, tb + spb, freq(m), 'square', 0.025, 0.005, spb * 0.4));
+      if (!sample(g, `song/bas${bass}`, tb, BASS)) osc(g, tb, freq(bass), 'triangle', 0.32, 0.01, spb * 0.9);
+      chord.forEach((m) => { if (!sample(g, `song/chd${m}`, tb + spb, CHORD)) osc(g, tb + spb, freq(m), 'square', 0.025, 0.005, spb * 0.4); });
     });
     for (let b = Math.max(0, Math.ceil(fromBeat)); b < song.end; b++) noise(g, at(beatAt(song, b)), { vol: 0.05, decay: 0.03, type: 'highpass', f: 7000 });
     if (taps) for (const [id, list] of Object.entries(taps)) for (const ms of list) if (ms >= shift - 50) hit(id, Math.max(ac.currentTime, at(ms)), 0.9, g);
     return { stop: () => { try { g.gain.setTargetAtTime(0, ac.currentTime, 0.05); setTimeout(() => g.disconnect(), 300); } catch { /* ya parado */ } } };
   }
 
-  return { ac, resume, hit, playSong, close: () => ac.close() };
+  const info = () => Object.fromEntries(Object.entries(samples).map(([k, v]) => [k, Math.round(v.off * 1000)])); // ms de relleno saltado (tests)
+  return { ac, resume, hit, playSong, loaded, info, close: () => ac.close() };
 }

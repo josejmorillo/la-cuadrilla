@@ -25,6 +25,7 @@ export function renderMusicPhase({ state, pid, me, net, base, msg, view }) {
   if (state.phase !== 'music-ready' && state.phase !== 'music-play') stopMusicPad();
   switch (state.phase) {
     case 'music-howto':
+      audio ??= createMusicAudio(); // empieza a descargar las muestras ya (sin sonar: el audio se activa al tocar)
       return msg('🎓', 'Mira la pantalla', 'El presentador os explica cómo se toca esto. Despacito, que hay niveles.');
     case 'music-team':
       return msg(t.emoji, `Turno de ${t.name}`, mine ? '¡Os toca tocar! Preparad los dedos 🎶' : 'Os toca escuchar… y juzgar 😈');
@@ -70,6 +71,7 @@ function header(inst, sub) {
 // ya se ven en las bolas durante la canción, así que no se explican aquí.
 function readyPad(state, pid, inst, key, net) {
   clock ??= createClock(net);
+  audio ??= createMusicAudio(); // por si entró tarde y no pasó por la explicación
   header(inst, 'Tu instrumento');
   $('#mpStatus').innerHTML = '<span class="mp-big">Toca cuando la bola entre en el aro 🎯</span><small>Practica aquí, no puntúa · 🔊 sube el volumen</small>';
   const judgeEl = $('#mpJudge');

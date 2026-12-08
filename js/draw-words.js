@@ -38,21 +38,26 @@ export function parsePhrase(text) {
 export const contentKeys = (text) => parsePhrase(text).filter((t) => !t.stop).map((t) => t.k);
 export const isValidPhrase = (text) => contentKeys(text).length === WORDS_PER_PHRASE;
 
-// Compara un intento con las palabras que faltan. Devuelve los índices nuevos acertados.
-// El orden no importa; las palabras de unión que escriban se ignoran.
-export function checkGuess(guess, keys, found = []) {
+// Compara un intento con las palabras del equipo. found[j] = la palabra j ya está acertada (por quien sea).
+// got = índices nuevos acertados; dup = ha escrito alguna que ya estaba (no cuenta como fallo: puede que
+// aún no le hubiera llegado el aviso). Fallo = ni got ni dup. El orden y las palabras de unión dan igual.
+export function classifyGuess(guess, keys, found = []) {
   const got = new Set();
+  let dup = false;
   for (const k of String(guess).split(/\s+/).map(key).filter((x) => x && !STOP.has(x))) {
     const idx = keys.findIndex((t, j) => t === k && !found[j] && !got.has(j));
     if (idx >= 0) got.add(idx);
+    else if (keys.some((t, j) => t === k && found[j])) dup = true;
   }
-  return [...got];
+  return { got: [...got], dup };
 }
+export const checkGuess = (guess, keys, found = []) => classifyGuess(guess, keys, found).got;
 
-// Puntos de un acertante: 1000 al instante, 300 al límite. Cada fallo resta.
-export const guessPoints = (ms, limitMs) => Math.round(300 + 700 * Math.max(0, 1 - ms / limitMs));
-export const FAIL_PENALTY = 100;
-export const DRAWER_BONUS = 100; // por cada compañero que acierta su dibujo
+// Puntos: cada palabra vale 300 al instante y 100 al límite, para quien la acierta primero.
+// Cada intento fallido resta a quien lo hace (y a su equipo). El dibujante gana un bonus por palabra.
+export const wordPoints = (ms, limitMs) => Math.round(100 + 200 * Math.max(0, 1 - ms / limitMs));
+export const FAIL_PENALTY = 50;
+export const DRAWER_BONUS = 50; // por cada palabra que aciertan sus compañeros
 export const LOCK_MS = 2000; // bloqueo tras un fallo
 
 // Pistas: posiciones [palabra, letra] que se van revelando con el tiempo (al 50 % y al 75 %).
