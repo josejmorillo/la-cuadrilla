@@ -47,7 +47,8 @@ function injectLobbyOption() {
   if (existing) {
     if (existing.dataset.bound) return;
     existing.dataset.bound = '1';
-    existing.value = localStorage.getItem('lc-fart-mode') || 'all';
+    const saved = localStorage.getItem('lc-fart-mode');
+    existing.value = saved === 'low' ? 'mobile' : saved || 'all'; // 'low' (móviles flojito) ya no existe
     existing.onchange = () => localStorage.setItem('lc-fart-mode', existing.value);
     return;
   }
@@ -87,7 +88,8 @@ export async function roundSleigh(ctx) {
   const lane = (i) => (i - (groups.length - 1) / 2) * gapX;
   // Sonido de pedos (ajuste del lobby, inyectado por esta ronda): all | low | screen | off
   const fartMode = document.querySelector('#fartMode')?.value || 'all';
-  if (fartMode === 'off') audio.setVolume(0); else audio.setVolume(0.55);
+  // la tele solo suena con all | screen (antes 'móviles flojito' también sonaba en el portátil)
+  audio.setVolume(fartMode === 'all' || fartMode === 'screen' ? 0.55 : 0);
   let toneN = Math.floor(rnd() * 10); // cada reno de la partida, un timbre distinto
   const teams = groups.map(({ ti, members }, i) => {
     const byId = Object.fromEntries(members.map((m) => [m.pid, m]));
@@ -286,25 +288,71 @@ export async function roundSleigh(ctx) {
     cv.height = Math.round(H * dpr);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
+  // Emoji como imágenes cacheadas: pintar emoji con fillText en cada fotograma es lentísimo en Chrome/Windows
+  // (decenas por fotograma → tirones). Se rasteriza cada emoji una vez por tamaño (en pasos de 4 px).
+  const sprites = new Map();
+  const sprite = (e, px) => {
+    const size = Math.max(8, Math.ceil(px / 4) * 4);
+    const key = `${e}|${size}`;
+    let c = sprites.get(key);
+    if (!c) {
+      const dpr = window.devicePixelRatio || 1;
+      const side = Math.ceil(size * 1.4 * dpr);
+      c = document.createElement('canvas');
+      c.width = c.height = side;
+      const cg = c.getContext('2d');
+      cg.scale(dpr, dpr);
+      cg.font = `${size}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+      cg.textAlign = 'center';
+      cg.textBaseline = 'middle';
+      cg.fillText(e, (size * 1.4) / 2, (size * 1.4) / 2);
+      c.side = size * 1.4;
+      sprites.set(key, c);
+    }
+    return c;
+  };
   const emoji = (e, x, y, px, rot = 0) => {
+    const c = sprite(e, px);
+    const k = px / (Math.max(8, Math.ceil(px / 4) * 4)); // ajuste fino al tamaño pedido
+    const d = c.side * k;
+    if (!rot) { g.drawImage(c, x - d / 2, y - d / 2, d, d); return; }
     g.save();
     g.translate(x, y);
-    if (rot) g.rotate(rot);
-    g.font = `${Math.round(px)}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillText(e, 0, 0);
+    g.rotate(rot);
+    g.drawImage(c, -d / 2, -d / 2, d, d);
     g.restore();
   };
+  // Rótulos (nombres) también cacheados como imagen por texto/color/tamaño
+  const labels = new Map();
   const label = (txt, x, y, color, px = 13) => {
-    g.font = `800 ${px}px "Bricolage Grotesque", sans-serif`;
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.lineWidth = 3.5;
-    g.strokeStyle = '#140c0c';
-    g.strokeText(txt, x, y);
-    g.fillStyle = color;
-    g.fillText(txt, x, y);
+    px = Math.round(px);
+    const key = `${txt}|${color}|${px}`;
+    let c = labels.get(key);
+    if (!c) {
+      const dpr = window.devicePixelRatio || 1;
+      const font = `800 ${px}px "Bricolage Grotesque", sans-serif`;
+      g.font = font;
+      const w = Math.ceil(g.measureText(txt).width + 8);
+      const h = Math.ceil(px * 1.6);
+      c = document.createElement('canvas');
+      c.width = Math.ceil(w * dpr);
+      c.height = Math.ceil(h * dpr);
+      const cg = c.getContext('2d');
+      cg.scale(dpr, dpr);
+      cg.font = font;
+      cg.textAlign = 'center';
+      cg.textBaseline = 'middle';
+      cg.lineWidth = 3.5;
+      cg.strokeStyle = '#140c0c';
+      cg.strokeText(txt, w / 2, h / 2);
+      cg.fillStyle = color;
+      cg.fillText(txt, w / 2, h / 2);
+      c.w = w;
+      c.h = h;
+      if (labels.size > 400) labels.clear();
+      labels.set(key, c);
+    }
+    g.drawImage(c, x - c.w / 2, y - c.h / 2, c.w, c.h);
   };
   const hash = (a, b) => mulberry32((a * 73856093) ^ (b * 19349663) ^ seed)();
   const short = (n) => (n.length > 8 ? `${n.slice(0, 7)}…` : n);

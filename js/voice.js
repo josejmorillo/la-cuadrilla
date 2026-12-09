@@ -60,7 +60,9 @@ async function synth(text, retry = 2) {
     const msg = await r.text().catch(() => '');
     // 429 = demasiadas peticiones a la vez (p. ej. con el precalentado en marcha): reintentar en un momento
     if ((r.status === 429 || r.status >= 500) && retry > 0) { await sleep(900); return synth(text, retry - 1); }
-    if (r.status === 401 || r.status === 402 || /quota|credit|invalid_api_key/i.test(msg)) {
+    // Solo se da la voz pro por perdida (toda la sesión) si la clave no vale o no quedan créditos. Antes también
+    // con un 429 cuyo texto mencionara "quota/credit": a mitad de partida pasaba a la voz de Windows para siempre.
+    if (r.status !== 429 && (r.status === 401 || r.status === 402 || /quota_exceeded|invalid_api_key|insufficient/i.test(msg))) {
       broken = `ElevenLabs ${r.status}: ${msg.slice(0, 160)}`;
       window.dispatchEvent(new CustomEvent('lc-voice-problem', { detail: broken }));
     }
@@ -74,14 +76,32 @@ async function isCached(text) {
   const cache = await caches.open(CACHE);
   return Boolean(await cache.match(await cacheUrl(text)));
 }
+// Peticiones a ElevenLabs: máx. 2 a la vez (límite del plan gratuito). Lo que tiene que sonar ya (live)
+// pasa por delante de la precarga en segundo plano.
+const MAX_CONC = 2;
+let active = 0;
+const waiting = { live: [], bg: [] };
+function acquire(live) {
+  if (active < MAX_CONC && (live || !waiting.live.length)) { active++; return Promise.resolve(); }
+  return new Promise((res) => waiting[live ? 'live' : 'bg'].push(res));
+}
+function release() {
+  const next = waiting.live.shift() || waiting.bg.shift();
+  if (next) next(); else active--;
+}
+async function limited(text, live) {
+  await acquire(live);
+  try { return await synth(text); } finally { release(); }
+}
+
 // Devuelve el MP3 (Blob) de un texto ya etiquetado: de la caché o generándolo (y guardándolo).
-async function getAudio(text) {
+async function getAudio(text, live = true) {
   const url = await cacheUrl(text);
   const cache = await caches.open(CACHE);
   const hit = await cache.match(url);
   if (hit) return hit.blob();
   if (!inflight.has(url)) {
-    inflight.set(url, synth(text)
+    inflight.set(url, limited(text, live)
       .then(async (blob) => { await cache.put(url, new Response(blob, { headers: { 'content-type': 'audio/mpeg' } })); return blob; })
       .finally(() => inflight.delete(url)));
   }
@@ -103,7 +123,7 @@ async function drain() {
   busy = true;
   while (queue.length && premiumReady()) {
     const t = queue.shift();
-    try { await getAudio(t); } catch (e) { console.warn('[voz] precarga', e.message); }
+    try { await getAudio(t, false); } catch (e) { console.warn('[voz] precarga', e.message); }
   }
   busy = false;
 }
@@ -190,7 +210,7 @@ export async function prewarm(todo, onProgress) {
   const worker = async () => {
     while (next < todo.length && !broken) {
       const t = todo[next++];
-      try { await getAudio(t); done++; } catch (e) { fail++; console.warn('[voz]', e.message); }
+      try { await getAudio(t, false); done++; } catch (e) { fail++; console.warn('[voz]', e.message); }
       onProgress?.({ done, fail, total: todo.length });
     }
   };

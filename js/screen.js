@@ -25,7 +25,7 @@ const net = await createNet();
 const room = (P.get('room') || roomCode()).toUpperCase();
 const base = `rooms/${room}`;
 
-let settings = { teams: 2, seconds: 10, voice: true, rounds: { quiz: true, draw: true, music: true, sleigh: true }, drawSecs: 60, quizCount: 12 };
+let settings = { teams: 2, seconds: 10, voice: true, rounds: { quiz: true, draw: true, music: true, sleigh: true }, drawSecs: 60, drawTurns: 0, quizCount: 12 }; // drawTurns: dibujos por equipo (0 = todos)
 let customPhrases = [];
 let players = {};
 let questions = []; // las de la PRÓXIMA partida (elegidas en el lobby para poder precalentar la voz)
@@ -222,7 +222,16 @@ function initVoicePanel() {
   refresh();
 
   $('#voiceBtn').onclick = () => { msg(voiceProblem()); dlg.showModal(); };
-  window.addEventListener('lc-voice-problem', (e) => { msg(`${e.detail} → usando la voz normal.`); refresh(); });
+  window.addEventListener('lc-voice-problem', (e) => {
+    msg(`${e.detail} → usando la voz normal.`);
+    refresh();
+    // aviso visible también en mitad de la partida (si no, solo se nota que cambia la voz)
+    const el = document.createElement('div');
+    el.className = 'esc-hint';
+    el.textContent = `🎙️ Voz pro desactivada: ${String(e.detail).slice(0, 120)}`;
+    document.body.append(el);
+    setTimeout(() => el.remove(), 9000);
+  });
   dlg.addEventListener('close', () => { save(); refresh(); });
   ['#vKey', '#vVoice', '#vStab', '#vOn'].forEach((s) => $(s).addEventListener('change', () => { save(); refresh(); }));
   $('#vLoad').onclick = async () => {
@@ -318,6 +327,7 @@ async function initLobby() {
     if (n === '0') bots.clear(); else bots.fill(Number(n));
   });
   $('#drawSecs').onchange = (e) => { settings.drawSecs = Number(e.target.value); };
+  $('#drawTurns').onchange = (e) => { settings.drawTurns = Number(e.target.value); };
   $('#qfile').onchange = async (e) => {
     const f = e.target.files[0];
     if (!f) return;
@@ -380,6 +390,10 @@ const ROUNDS = {
 
 // only = id de ronda para probarla directamente (botones "Probar ronda")
 async function startGame(only = null) {
+  // Si ya hay partida, nada. Antes, Espacio sobre el botón que seguía con el foco (p. ej. 🦌) arrancaba
+  // una SEGUNDA partida en paralelo: mensajes duplicados, doble física (tirones) y voces pisándose.
+  if (running) return;
+  document.activeElement?.blur?.();
   const ids = only ? [only] : Object.keys(ROUNDS).filter((id) => settings.rounds[id]);
   const plan = ids.map((id) => ({ id, ...ROUNDS[id] })).filter((r) => r.ok());
   if (!plan.length) return;

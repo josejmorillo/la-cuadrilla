@@ -163,3 +163,13 @@ test('bots: 2 equipos de 3 simulados juegan la ronda de dibujo sola', async ({ p
   await page.click('[data-bots="0"]');
   await expect(page.locator('.team-col li[data-id]')).toHaveCount(0);
 });
+
+test('prueba rápida: 1 dibujo por equipo → solo 2 turnos', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/screen.html?net=local&room=RAPI&fast&ronda=dibujo&bots=3');
+  await expect(page.locator('.team-col li[data-id]')).toHaveCount(6);
+  await page.selectOption('#drawTurns', '1');
+  await page.click('#startBtn');
+  await expect(page.locator('#drawTeam .turn-n')).toHaveText('Dibujo 1 / 2', { timeout: 30_000 });
+  await page.waitForSelector('#drawRank.active', { timeout: 60_000 });
+});

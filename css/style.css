@@ -118,8 +118,8 @@ button { font: inherit; cursor: pointer; }
 .team-col li:nth-child(even) { transform: rotate(2deg); }
 .team-col li.empty { background: none; border: 3px dashed color-mix(in srgb, var(--c) 60%, transparent); color: var(--c); box-shadow: none; opacity: .6; cursor: default; }
 
-.controls { display: flex; flex-direction: column; align-items: center; gap: .8vh; }
-.rounds-row, .bottom-row { display: flex; align-items: stretch; justify-content: center; gap: .8vw; }
+.controls { display: flex; flex-direction: column; align-items: center; gap: 2.4vh; }
+.rounds-row, .bottom-row { display: flex; align-items: stretch; justify-content: center; gap: 1.8vw; }
 .bottom-row { align-items: center; }
 .panel.inline { flex-direction: row; align-items: center; gap: .9em; padding: .5vh .8vw; }
 .panel { display: flex; flex-direction: column; align-items: flex-start; gap: .6vh; background: rgba(255, 255, 255, .07); border: 2px solid rgba(255, 244, 220, .25); border-radius: 12px; padding: .6vh .8vw .8vh; }

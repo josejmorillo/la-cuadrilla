@@ -2,7 +2,8 @@
 // los maneja escuchando el estado. Responden preguntas al azar; si les toca dibujar, garabatean (y alguno
 // se rinde); si dibuja un compañero, "escriben" la frase: palabras sueltas, algún fallo y a veces nada.
 // Se mezclan con móviles reales.
-const NAMES = ['Paco', 'Loli', 'Manolo', 'Charo', 'Toño', 'Puri', 'Fermín', 'Encarna', 'Rufino', 'Maripili'];
+const NAMES = ['Paco', 'Loli', 'Manolo', 'Charo', 'Toño', 'Puri', 'Fermín', 'Encarna', 'Rufino', 'Maripili',
+  'Paquito', 'Conchi', 'Juanma', 'Reme', 'Tito', 'Nati', 'Lolo', 'Pepa', 'Chema', 'Merche', 'Quique', 'Tere', 'Rafi', 'Moncho'];
 import { WORDS_PER_PHRASE } from './draw-words.js';
 
 const INK = ['#1a1a1a', '#e63946', '#1d70d6', '#2a9d55'];

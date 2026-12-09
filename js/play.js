@@ -1,6 +1,6 @@
 // Mando en el móvil. Mide el tiempo de respuesta localmente (performance.now) para que la latencia de red no influya.
 import { createNet } from './net.js';
-import { TEAMS, OPTIONS, fmtMs, esc } from './common.js';
+import { TEAMS, OPTIONS, fmtMs, esc, norm } from './common.js';
 import { personalLine } from './jokes.js';
 import { COLORS, WIDTHS, fitCanvas, drawStrokes, watchSketch } from './sketch.js';
 import { contentKeys, classifyGuess, maskHtml, key, LOCK_MS, FAIL_PENALTY, WORDS_PER_PHRASE } from './draw-words.js';
@@ -61,7 +61,7 @@ function renderJoin() {
   const box = $('#teamBtns');
   if (box.dataset.n === String(n)) return;
   box.dataset.n = n;
-  if (me?.name) $('#nameIn').value = me.name;
+  $('#nameIn').value = me?.name || $('#nameIn').value || localStorage.getItem('lc-name') || '';
   box.innerHTML = TEAMS.slice(0, n).map((t, i) =>
     `<button class="team-btn" data-t="${i}" style="--c:${t.color}"><span>${t.emoji}</span>${esc(t.name)}</button>`).join('');
   box.querySelectorAll('button').forEach((b) => {
@@ -69,7 +69,8 @@ function renderJoin() {
       const name = $('#nameIn').value.trim();
       if (!name) { $('#nameIn').focus(); gsap.fromTo('#nameIn', { x: -12 }, { x: 0, duration: 0.4, ease: 'elastic.out(1, 0.3)' }); return; }
       keepAwake();
-      net.set(`${base}/players/${pid}`, { name, team: Number(b.dataset.t), joinedAt: Date.now() });
+      localStorage.setItem('lc-name', name);
+      join(name, Number(b.dataset.t));
       buzz(40);
     };
   });
@@ -448,13 +449,38 @@ function render() {
   }
 }
 
+// Lectura única de una ruta (la capa de red solo tiene onValue)
+const once = (path) => new Promise((res) => { let un = null; let done = false; un = net.onValue(path, (v) => { if (done) return; done = true; queueMicrotask(() => un?.()); res(v); }); });
+
+let unsubMe = null;
+function watchMe() {
+  unsubMe?.();
+  unsubMe = net.onValue(`${base}/players/${pid}`, (v) => { me = v; render(); });
+}
+
+// Unirse. Si ya hay en la sala un jugador (no bot) con el mismo nombre, se RECUPERA su sitio: quien cerró la
+// pestaña sin querer vuelve con su equipo, sus puntos y su reno. En el lobby puede cambiar de equipo;
+// con la partida empezada se queda en el suyo.
+async function join(name, team) {
+  const players = (await once(`${base}/players`)) || {};
+  const mine = Object.entries(players).find(([id, p]) => p && !p.bot && id !== pid && norm(p.name) === norm(name));
+  if (mine) {
+    pid = mine[0];
+    sessionStorage.setItem(`lc-pid-${room}`, pid);
+    watchMe();
+    const inGame = state?.phase && state.phase !== 'lobby';
+    return net.update(`${base}/players/${pid}`, inGame ? { name } : { name, team });
+  }
+  return net.set(`${base}/players/${pid}`, { name, team, joinedAt: Date.now() });
+}
+
 async function start() {
   net = await createNet();
   base = `rooms/${room}`;
   const k = `lc-pid-${room}`;
   pid = sessionStorage.getItem(k) || Math.random().toString(36).slice(2, 10);
   sessionStorage.setItem(k, pid);
-  net.onValue(`${base}/players/${pid}`, (v) => { me = v; render(); });
+  watchMe();
   net.onValue(`${base}/state`, (v) => { state = v; render(); });
 }
 

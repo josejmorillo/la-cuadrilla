@@ -76,7 +76,7 @@ function startPad({ state, pid, me, t, list, my, net, base }) {
   const minPuff = state.minPuff || CFG.minPuff;
   const maxHold = state.maxHold || CFG.maxHold;
   const mode = state.fart || 'all'; // all | low | screen | off (lo elige la pantalla en el lobby)
-  const baseVol = mode === 'all' ? 0.35 : mode === 'low' ? 0.12 : 0;
+  const baseVol = mode === 'all' || mode === 'mobile' ? 0.35 : mode === 'low' ? 0.12 : 0;
   const gas = my.map(() => 1);
   const totalMs = my.map(() => 0); // ms de pedo acumulados por reno (lo que se manda)
   const press = my.map(() => null); // { t0, voice } mientras se mantiene pulsado

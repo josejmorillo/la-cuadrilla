@@ -80,7 +80,8 @@ export async function roundDraw(ctx) {
 
   const teamMembers = TEAMS.slice(0, settings.teams).map((_, ti) => activePlayers()
     .filter(([, p]) => p.team === ti).sort((a, b) => (a[1].joinedAt || 0) - (b[1].joinedAt || 0)));
-  const order = turnOrder(teamMembers);
+  // drawTurns > 0: solo N dibujos por equipo (pruebas rápidas); 0 = cada miembro dibuja una vez
+  const order = turnOrder(teamMembers).filter((t) => !settings.drawTurns || t.n < settings.drawTurns);
   const stats = {};
   teamMembers.flat().forEach(([id, p]) => { stats[id] = { n: p.name, t: p.team, ok: 0, fails: 0, ms: [], pts: 0 }; });
 

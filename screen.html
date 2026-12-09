@@ -44,7 +44,8 @@
           </div>
           <div class="panel round">
             <h4><label><input type="checkbox" id="rDraw" checked> ✏️ Dibujo</label></h4>
-            <label class="ctl" title="Tiempo por dibujo">⏱️ <select id="drawSecs"><option value="45">45 s</option><option value="60" selected>60 s</option><option value="90">90 s</option></select></label>
+            <label class="ctl" title="Dibujos por equipo (todos = cada miembro dibuja una vez)">🖍️ <select id="drawTurns"><option value="1">1</option><option value="2">2</option><option value="0" selected>todos</option></select></label>
+            <label class="ctl" title="Tiempo por dibujo">⏱️ <select id="drawSecs"><option value="20">20 s</option><option value="30">30 s</option><option value="45">45 s</option><option value="60" selected>60 s</option><option value="90">90 s</option></select></label>
           </div>
           <div class="panel round">
             <h4><label><input type="checkbox" id="rMusic" checked> 🎵 Orquesta</label></h4>
@@ -53,7 +54,7 @@
           <div class="panel round">
             <h4><label><input type="checkbox" id="rSleigh" checked> 🦌 Renos</label></h4>
             <label class="ctl" title="Dónde suenan los pedos">💨 <select id="fartMode">
-              <option value="all">tele + móviles</option><option value="low">móviles flojo</option>
+              <option value="all">tele + móviles</option><option value="mobile">solo móviles</option>
               <option value="screen">solo tele</option><option value="off">sin sonido</option></select></label>
           </div>
         </div>
@@ -66,7 +67,7 @@
           </div>
           <div class="panel inline test">
             <h4 title="Pruebas">🧪</h4>
-            <span class="ctl quick" id="botsSeg" title="Rellena cada equipo con jugadores simulados">🤖 Bots <button data-bots="2">×2</button><button data-bots="3">×3</button><button data-bots="0" title="Quitar bots">✖</button></span>
+            <span class="ctl quick" id="botsSeg" title="Rellena cada equipo con jugadores simulados">🤖 Bots <button data-bots="2">×2</button><button data-bots="3">×3</button><button data-bots="5">×5</button><button data-bots="8">×8</button><button data-bots="0" title="Quitar bots">✖</button></span>
             <span class="ctl quick">Solo <button data-round="quiz" title="Probar solo preguntas">❓</button><button data-round="draw" title="Probar solo dibujo">✏️</button><button data-round="music" title="Probar solo orquesta">🎵</button><button data-round="sleigh" title="Probar solo renos">🦌</button></span>
           </div>
           <button id="startBtn" class="big-btn">¡Empezar!</button>
