@@ -48,7 +48,7 @@ test('ronda de música: calibración, puntuación, repetición y premios', async
   // Turno 1: Turrones (Ana + Berto)
   await screen.waitForSelector('#music.active', { timeout: 20_000 });
   await phones[0].page.waitForSelector('#vMusic.active');
-  await expect(phones[0].page.locator('#mpStatus .mp-big')).toContainText('aro');
+  await expect(phones[0].page.locator('#mpStatus .mp-big')).toContainText('pantalla');
   await expect(phones[2].page.locator('#msgText')).toContainText('La orquesta de');
   await phones[0].page.screenshot({ path: `${SHOTS}/mm0-instrumento.png` });
   await Promise.all([autoplay(phones[0].page, 'good'), autoplay(phones[1].page, 'spam')]);
@@ -85,10 +85,10 @@ test('ronda de música: calibración, puntuación, repetición y premios', async
   await expect(screen.locator('#msCards .mcard')).toHaveCount(1);
   expect(await pct('Carla')).toBe(0);
 
-  await screen.waitForSelector('#board.active', { timeout: 30_000 });
+  await screen.waitForSelector('#tally.active', { timeout: 30_000 });
   await screen.waitForSelector('#final.active', { timeout: 30_000 });
   const scores = await screen.locator('.fs b').allTextContents();
-  expect(Number(scores[0])).toBeGreaterThan(0);
+  expect(Math.max(...scores.map(Number))).toBeGreaterThan(0); // el ganador suma (el podio pone a los perdedores a los lados)
   await screen.screenshot({ path: `${SHOTS}/m3-final.png` });
 });
 

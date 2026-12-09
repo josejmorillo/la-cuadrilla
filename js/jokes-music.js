@@ -119,11 +119,8 @@ export const tapLabel = (grade) => pick(`tap-${grade}`, TAP[grade] || TAP.x);
 
 // Explicación de la ronda (una vez, antes del primer equipo). act = qué enseña la demo en ese paso.
 export const TUTORIAL = [
-  { act: 'notes', text: 'A ver, Mozarts. Este juego es para mancos… pero os lo explico, que no tengo mucha fe en vuestro oído.' },
-  { act: 'notes', text: 'Cada uno tendrá un instrumento en el móvil. Cuando la bola llegue al aro dorado: ¡tocáis! Ni antes, ni después.' },
-  { act: 'perfect', text: 'Cuanto más centrada en el aro, más puntos. Mirad: esto es un perfecto.' },
-  { act: 'bad', text: voiced('Y esto… [sarcastic] es lo que vais a hacer vosotros.') },
-  { act: 'star', text: 'Las estrellas son para todo el equipo a la vez. Si falla uno, falla el equipo. Como en la vida.' },
-  { act: 'notes', text: 'Primero, doce golpes de calentamiento todos juntos: no puntúan, sirven para afinar vuestros móviles. Luego, cada uno lo suyo.' },
-  { act: 'notes', text: voiced('Subid el volumen y quitad el modo silencio. Suerte. [mischievously] La vais a necesitar.') },
+  { act: 'notes', text: 'Cada uno tendrá un instrumento en el móvil. Tocad cuando la bola llegue al aro dorado.' },
+  { act: 'perfect', text: 'Centrada en el aro: perfecto. Las estrellas, todo el equipo a la vez.' },
+  { act: 'notes', text: voiced('Importante: los primeros golpes son de prueba. No puntúan, pero sincronizan vuestros móviles: [serious] tocad todos.') },
+  { act: 'notes', text: voiced('El móvil, solo para tocar; los ojos, en la pantalla. Y el volumen, arriba. [mischievously] Suerte.') },
 ];

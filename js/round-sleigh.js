@@ -66,7 +66,7 @@ if (typeof document !== 'undefined') queueMicrotask(injectLobbyOption);
 
 export async function roundSleigh(ctx) {
   mount();
-  const { net, base, publish, $, show, wait, sleep, speak, sfx, activePlayers, addScore, isRunning, setSkip } = ctx;
+  const { net, base, publish, $, show, wait, sleep, speak, sfx, activePlayers, isRunning, setSkip } = ctx;
   const gsap = window.gsap;
   const fast = ctx.FAST < 1;
   audio ??= createFartAudio({ volume: 0.55 });
@@ -205,6 +205,9 @@ export async function roundSleigh(ctx) {
       T.rd.forEach(stopFart);
       audio.crash({ pan: pan(T.i) });
       if (T.lastFart && T.s.t - T.lastFart.t < 1.2) T.blame[T.lastFart.pid] = (T.blame[T.lastFart.pid] || 0) + 1;
+      // −5 al que soltó el último pedo (si nadie empujaba, al que más lleva); aviso flotante con su nombre
+      const culprit = T.lastFart?.pid || Object.entries(T.farts).sort((a, b) => b[1] - a[1])[0]?.[0];
+      if (culprit && T.s.status === 'play') ctx.award(culprit, -CFG.crashPenalty, 'fail', '💥 choque');
       say(crashLine(name, ev.kind, ev.e));
     }
     if (ev.type === 'done') {
@@ -738,9 +741,11 @@ export async function roundSleigh(ctx) {
     const results = {};
     const awards = [];
     const farts = {};
+    const firstT = Math.min(...teams.filter((T) => T.s.status === 'done').map((T) => T.s.finishT));
     for (const T of teams) {
-      const pts = sleighPoints(T.s, track);
-      addScore(T.ti, pts);
+      const each = sleighPoints(T.s, track, T.s.status === 'done' && T.s.finishT === firstT && teams.length > 1);
+      T.members.forEach((m) => { ctx.joinRound(m.pid); ctx.award(m.pid, each, T.s.status === 'done' ? 'ok' : '', null); });
+      const pts = T.members.length * each - T.s.crashes.length * CFG.crashPenalty;
       results[`t${T.ti}`] = { ti: T.ti, pts, st: T.s.status, pct: Math.round(100 * clamp(T.s.y / track.L, 0, 1)), time: T.s.finishT ? Math.round(T.s.finishT * 10) / 10 : null, crashes: T.s.crashes.length };
       for (const [pid, sec] of Object.entries(T.farts)) farts[pid] = Math.round(sec * 10) / 10;
       sleighAwards(T.members, farts, T.blame).forEach((a) => awards.push({ ...a, ti: T.ti }));

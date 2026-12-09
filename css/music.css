@@ -46,9 +46,13 @@
 .mp-judge.g { color: #4ee38a; }
 .mp-judge.o { color: #9ad1ff; }
 .mp-judge.x { color: #ff5964; }
-.mp-zone { align-self: stretch; height: 30vh; min-height: 140px; font-family: var(--display); font-size: 2.6rem; color: var(--ink);
-  background: var(--team, var(--gold)); border: 6px solid var(--ink); border-radius: 22px; box-shadow: 0 8px 0 var(--ink); touch-action: none; }
+.mp-zone { align-self: stretch; flex: 1; min-height: 180px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  font-family: var(--display); font-size: 2.6rem; color: var(--ink); background: var(--team, var(--gold)); border: 6px solid var(--ink);
+  border-radius: 26px; box-shadow: 0 8px 0 var(--ink); touch-action: none; -webkit-tap-highlight-color: transparent; }
+.mp-zone .mp-z-emoji { font-size: min(34vw, 22vh); line-height: 1.1; }
 .mp-zone:active { transform: translateY(5px); box-shadow: 0 3px 0 var(--ink); }
+.mp-zone.hit { animation: mp-hit .16s ease-out; }
+@keyframes mp-hit { from { filter: brightness(1.35); } to { filter: none; } }
 
 /* rótulos superpuestos: preparados / calentamiento (no puntúa) / ¡ahora sí! */
 .music-over { position: absolute; right: 2%; bottom: 4%; display: none; align-items: center; gap: .6em; pointer-events: none; max-width: 70%;

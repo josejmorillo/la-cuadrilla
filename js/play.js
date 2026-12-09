@@ -377,17 +377,17 @@ function renderReveal(isAboutMe) {
   let emoji = '🐢'; let title = '¡Demasiado lento!';
   if (isAboutMe) { emoji = '😏'; title = '¿Te conocen?'; }
   else if (r?.ok) { emoji = '✅'; title = `+${r.pts}`; }
-  else if (r && r.c !== null) { emoji = '❌'; title = '¡Nooo!'; }
+  else if (r && r.c !== null) { emoji = '❌'; title = `¡Nooo! ${r.pts}`; }
   buzz(r?.ok ? [40, 40, 40] : 300);
   $('#rvEmoji').textContent = emoji;
   $('#rvTitle').textContent = title;
-  $('#rvSub').innerHTML = `${r?.ms != null ? `<b>${fmtMs(r.ms)}</b> · ` : ''}Tu equipo +${d}`;
+  $('#rvSub').innerHTML = `${r?.ms != null ? `<b>${fmtMs(r.ms)}</b> · ` : ''}Tu equipo ${d >= 0 ? '+' : ''}${d}`;
   $('#rvLine').textContent = isAboutMe ? 'Esta iba de ti: no puntúas.' : personalLine(r, rank, okCount);
   $('#rvJokes').innerHTML = Object.values(state.jokes || {}).map((j) => `<p>🎙️ ${esc(j)}</p>`).join('');
   $('#rvList').innerHTML = ranking.map((id, n) => {
     const x = results[id];
     const icon = x.ok ? (n === 0 ? '🥇' : n + 1) : x.c !== null ? '❌' : '💤';
-    return `<li class="${id === pid ? 'me' : ''}" style="--c:${TEAMS[x.t]?.color || '#999'}"><b>${icon}</b><span>${esc(x.n)}</span><em>${x.ms != null ? fmtMs(x.ms) : '—'}</em><i>${x.ok ? `+${x.pts}` : ''}</i></li>`;
+    return `<li class="${id === pid ? 'me' : ''}" style="--c:${TEAMS[x.t]?.color || '#999'}"><b>${icon}</b><span>${esc(x.n)}</span><em>${x.ms != null ? fmtMs(x.ms) : '—'}</em><i>${x.pts ? `${x.pts > 0 ? '+' : ''}${x.pts}` : ''}</i></li>`;
   }).join('') || '<li class="empty">Nadie ha jugado esta pregunta</li>';
   gsap.fromTo('.rv-emoji', { scale: 0, rotation: -30 }, { scale: 1, rotation: 0, duration: 0.6, ease: 'back.out(2.5)' });
   gsap.fromTo('.rv-jokes p', { opacity: 0, y: 20 }, { opacity: 1, y: 0, stagger: 0.3, delay: 1.2 });
@@ -437,6 +437,19 @@ function render() {
       const medal = ['🥇', '🥈', '🥉'][pos - 1];
       return msg(medal, tie ? `Empatados ${pos}º` : `Vais ${pos}º`, `${teamTable(sc)}${jokeHtml(state.joke)}`);
     }
+    case 'tally': {
+      const rows = Object.values(state.rows || {});
+      const r = rows.find((x) => x.pid === pid);
+      const tot = Object.values(state.totals || {});
+      const sg = (v) => `${v > 0 ? '+' : ''}${v}`;
+      const list = TEAMS.slice(0, tot.length).map((t, ti) => `<span class="sum-row ${ti === me.team ? 'me' : ''}" style="--c:${t.color}">${t.emoji} <b>${esc(t.name)}</b> · ${sg(tot[ti])}</span>`).join('');
+      return r ? msg(r.pts > 0 ? '🎉' : r.pts < 0 ? '🫣' : '😐', `${sg(r.pts)} · ${esc(r.tag || '')}`, `Tus puntos en ${esc(state.title)}<span class="sum-list">${list}</span>`)
+        : msg('🧮', 'Recuento', `<span class="sum-list">${list}</span>`);
+    }
+    case 'pause':
+      return msg('⏸️', 'Un respiro', state.next ? `Cuando estéis listos: <b>${esc(state.next)}</b>` : 'Cuando estéis listos… ¡el gran final!');
+    case 'final-recap':
+      return msg('🏆', 'Lo mejor y lo peor', 'Mira la pantalla… y reza para no salir abajo');
     case 'final': {
       const win = Object.values(state.winners || {}).includes(me.team);
       const sc = Object.values(state.scores || {});

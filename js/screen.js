@@ -2,7 +2,8 @@
 import { createNet, NET_MODE } from './net.js';
 import { qrcode } from '../vendor/qrcode.mjs';
 import { sfx, unlockAudio, speak } from './sfx.js';
-import { TEAMS, OPTIONS, scoreFor, shuffle, roomCode, fmtMs, esc, norm } from './common.js';
+import { TEAMS, OPTIONS, shuffle, roomCode, fmtMs, esc, norm } from './common.js';
+import { PTS, sign, pop, maybeJoke, clearPops, runTally, runFinal } from './tally.js';
 import { revealJokes, scoresJoke, loserJoke, voiceTemplates as quizVoice } from './jokes.js';
 import { voiceTemplates as musicVoice } from './jokes-music.js';
 import { voiceTemplates as sleighVoice } from './jokes-sleigh.js';
@@ -35,6 +36,7 @@ let extraName = '';
 let qSource = '';
 let scores = [0, 0, 0];
 let pstats = {}; // por jugador (preguntas): { n, t, pts, ok, q } → "ranking de inútiles" del marcador
+let ledger = []; // por ronda: { id, title, players: { pid: { n, t, pts, why } } } → recuento y final
 let seq = 0;
 let running = false;
 let skipRound = false;
@@ -416,17 +418,50 @@ async function startGame(only = null) {
   running = true;
   scores = [0, 0, 0];
   pstats = {};
+  ledger = [];
   if (settings.voice && settings.rounds.quiz && ids.includes('quiz')) preload(questions.map((q) => q.q)); // voz pro: se generan ya, en segundo plano
   await Promise.all(['answers', 'draw', 'drawCtl', 'guess', 'music', 'sleigh', 'sleighLive'].map((k) => net.remove(`${base}/${k}`)));
 
   for (let r = 0; r < plan.length && running; r++) {
     skipRound = false;
+    ledger.push({ id: plan[r].id, title: plan[r].title, players: {} });
     await intro(`RONDA ${r + 1}`, plan[r].title, { big: r > 0 });
     await plan[r].run();
     skipRound = false;
-    if (running && plan[r].id !== 'quiz') await showBoard(r === plan.length - 1);
+    if (!running) break;
+    await runTally(tallyCtx, ledger[r], r + 1);
+    if (running) await pauseForSpace(plan[r + 1]?.title);
   }
   if (running) await showFinal();
+}
+
+// Puntos de un jugador en la ronda en curso: suman a su equipo y quedan apuntados para el recuento.
+// why = motivo ('ok', 'fail', 'fast'…) para elegir su título; note = texto del aviso flotante (null = sin aviso).
+function award(pid, pts, why = '', note = '') {
+  const p = players[pid];
+  const round = ledger[ledger.length - 1];
+  if (!p || !round || !pts) return;
+  scores[p.team] += pts;
+  const r = (round.players[pid] ??= { n: p.name, t: p.team, pts: 0, why: {} });
+  r.pts += pts;
+  if (why) r.why[why] = (r.why[why] || 0) + 1;
+  if (note !== null) pop(p.name, pts, TEAMS[p.team].color, note);
+}
+// Los que han jugado la ronda sin sumar ni restar también salen en el recuento (con su 0).
+function joinRound(pid) {
+  const p = players[pid];
+  const round = ledger[ledger.length - 1];
+  if (p && round) round.players[pid] ??= { n: p.name, t: p.team, pts: 0, why: {} };
+}
+
+// Entre rondas: el presentador decide cuándo seguir (Espacio). En los tests sigue solo.
+async function pauseForSpace(next) {
+  publish({ phase: 'pause', next: next || '', scores: scores.slice(0, settings.teams) });
+  $('#tHint').innerHTML = `⏸️ Pulsa <b>ESPACIO</b> cuando estéis listos · ${next ? `siguiente: ${esc(next)}` : '¡el gran final!'}`;
+  gsap.fromTo('#tHint', { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.4 });
+  if (FAST < 1) { await sleep(1500); return; }
+  await new Promise((res) => { skipFn = () => { skipFn = null; res(); }; });
+  $('#tHint').innerHTML = '';
 }
 
 async function roundQuiz() {
@@ -434,7 +469,7 @@ async function roundQuiz() {
   for (let i = 0; i < questions.length && running && !skipRound; i++) {
     await playQuestion(i);
     if (!running || skipRound) return;
-    if ((i + 1) % BOARD_EVERY === 0 || i === questions.length - 1) await showBoard(false);
+    if ((i + 1) % BOARD_EVERY === 0 && i < questions.length - 1) await showBoard(false); // tras la última, el recuento
   }
 }
 
@@ -443,13 +478,16 @@ const drawCtx = {
   net, base, publish, settings, FAST, $, show, wait, sleep, sfx, intro,
   speak: (t) => speak(t, settings.voice),
   activePlayers: () => activePlayers(),
-  addScore: (ti, d) => { scores[ti] += d; },
+  award: (pid, pts, why, note) => award(pid, pts, why, note),
+  joinRound: (pid) => joinRound(pid),
+  pop: (name, pts, color, note) => pop(name, pts, color, note),
   isRunning: () => running && !skipRound,
   setSkip: (fn) => { skipFn = fn; },
   renderMiniScores: (sel) => renderMiniScores(sel),
   showJoke: (sel, jokes) => showJoke(sel, jokes),
   get phrases() { return customPhrases; },
 };
+const tallyCtx = { $, show, publish, sleep, sfx, settings, FAST, get scores() { return scores; }, speak: (t) => speak(t, settings.voice) };
 
 // Cortinilla. big = anuncio "a bombo y platillo" de una ronda nueva; color = turno de equipo.
 async function intro(kicker, title, { big = false, color = null } = {}) {
@@ -536,11 +574,11 @@ async function playQuestion(i) {
   sfx.drumroll(1.2);
   await sleep(1200);
   const { results, deltas, fastest, ranking } = score(answers, correct, limitMs, excluded);
-  deltas.forEach((d, ti) => { scores[ti] += d; });
+  for (const [id, r] of Object.entries(results)) { joinRound(id); award(id, r.pts, r.ok ? (r.fast ? 'fast' : 'ok') : 'fail', null); }
   const jokes = revealJokes(ranking.map((id) => results[id]));
   publish({ phase: 'reveal', ...common, options, limitMs, correct, results, ranking, jokes, deltas, scores: scores.slice(0, settings.teams) });
   renderMiniScores();
-  revealAnimation(correct, answers, fastest);
+  revealAnimation(correct, answers, results);
   await sleep(1300);
   showJoke('#joke', jokes);
   await wait(5000);
@@ -590,15 +628,16 @@ function score(answers, correct, limitMs, excluded) {
     if (excluded.includes(id)) continue;
     const a = answers[id];
     const ok = !!a && a.c === correct && a.ms <= limitMs + 300;
-    const pts = ok ? scoreFor(Math.min(a.ms, limitMs), limitMs) : 0;
+    const pts = ok ? PTS.ok : a ? PTS.fail : 0; // acertar +10 · fallar −5 · no contestar 0
     results[id] = { n: p.name, t: p.team, c: a?.c ?? null, ms: a?.ms ?? null, ok, pts };
     const st = (pstats[id] ??= { n: p.name, t: p.team, pts: 0, ok: 0, q: 0 });
     Object.assign(st, { n: p.name, t: p.team, pts: st.pts + pts, ok: st.ok + (ok ? 1 : 0), q: st.q + 1 });
     sum[p.team] += pts;
     count[p.team] += 1;
   }
-  const deltas = TEAMS.slice(0, settings.teams).map((_, ti) => (count[ti] ? Math.round(sum[ti] / count[ti]) : 0));
   const fastest = Object.entries(results).filter(([, r]) => r.ok).sort((a, b) => a[1].ms - b[1].ms).slice(0, 5);
+  if (fastest.length) { const r = fastest[0][1]; r.fast = true; r.pts += PTS.fast; pstats[fastest[0][0]].pts += PTS.fast; sum[r.t] += PTS.fast; } // +5 al más rápido
+  const deltas = TEAMS.slice(0, settings.teams).map((_, ti) => sum[ti]);
   // ranking completo: aciertos por velocidad, luego fallos por velocidad, luego sin respuesta
   const tier = (r) => (r.ok ? 0 : r.c !== null ? 1 : 2);
   const ranking = Object.keys(results).sort((a, b) => tier(results[a]) - tier(results[b]) || (results[a].ms ?? 0) - (results[b].ms ?? 0));
@@ -616,7 +655,8 @@ function showJoke(sel, jokes) {
   speak(jokes, settings.voice);
 }
 
-function revealAnimation(correct, answers, fastest) {
+function revealAnimation(correct, answers, results) {
+  const scored = Object.values(results).filter((r) => r.pts).sort((a, b) => b.pts - a.pts || (a.ms ?? 0) - (b.ms ?? 0));
   const counts = [0, 0, 0, 0];
   Object.values(answers).forEach((a) => { if (a.c >= 0 && a.c < 4) counts[a.c]++; });
   document.querySelectorAll('.ans').forEach((el) => {
@@ -629,17 +669,19 @@ function revealAnimation(correct, answers, fastest) {
       gsap.to(el, { opacity: 0.22, scale: 0.92, filter: 'grayscale(1)', duration: 0.4 });
     }
   });
-  if (fastest.length) {
+  if (scored.some((r) => r.ok)) {
     sfx.correct();
     confetti({ particleCount: 80, spread: 70, origin: { y: 0.7 } });
   } else sfx.wrong();
-  $('#fastest').innerHTML = fastest.length
-    ? `<h4>⚡ Los más rápidos</h4>` + fastest.map(([id, r], n) => {
-      const p = players[id];
-      return `<div class="fast-row" style="--c:${TEAMS[p?.team ?? 0].color}"><b>${n === 0 ? '🥇' : n + 1}</b><span>${esc(p?.name)}</span><em>${fmtMs(r.ms)}</em><i>+${r.pts}</i></div>`;
-    }).join('')
-    : `<h4 class="nobody">¡Nadie ha acertado! 🙈</h4>`;
-  gsap.from('.fast-row, #fastest h4', { x: 300, opacity: 0, stagger: 0.12, duration: 0.5, ease: 'back.out(1.5)', delay: 0.3 });
+  // Puntos de cada uno: +10 acierto (+5 el más rápido) · −5 fallo. De vez en cuando, una pulla al que resta.
+  const shown = scored.slice(0, 9);
+  const loser = shown.filter((r) => r.pts < 0);
+  const joke = loser.length ? maybeJoke(loser[Math.floor(Math.random() * loser.length)].n) : null;
+  $('#fastest').innerHTML = (shown.length ? '<h4>🧮 Puntos</h4>' : '<h4 class="nobody">Nadie ha contestado 🙈</h4>')
+    + shown.map((r) => `<div class="fast-row ${r.pts < 0 ? 'neg' : ''}" style="--c:${TEAMS[r.t].color}"><b>${r.fast ? '⚡' : r.ok ? '✔' : '✗'}</b><span>${esc(r.n)}</span><em>${r.ok ? fmtMs(r.ms) : ''}</em><i>${sign(r.pts)}</i></div>`).join('')
+    + (scored.length > shown.length ? `<div class="fast-more">y ${scored.length - shown.length} más…</div>` : '')
+    + (joke ? `<div class="fast-joke">🎙️ ${esc(joke)}</div>` : '');
+  gsap.from('.fast-row, #fastest h4, .fast-joke', { x: 300, opacity: 0, stagger: 0.1, duration: 0.45, ease: 'back.out(1.5)', delay: 0.3 });
 }
 
 async function showBoard(isLast) {
@@ -650,6 +692,7 @@ async function showBoard(isLast) {
   $('#boardJoke').innerHTML = '';
   const max = Math.max(1, ...scores.slice(0, settings.teams));
   const top = Math.max(...scores.slice(0, settings.teams));
+  clearPops();
   $('#podium').innerHTML = teams.map((t, ti) => `
     <div class="col" style="--c:${t.color}">
       <div class="crown">${scores[ti] === top && top > 0 ? '👑' : ''}</div>
@@ -661,7 +704,7 @@ async function showBoard(isLast) {
     const bar = col.querySelector('.bar');
     const num = col.querySelector('.num');
     const obj = { v: 0 };
-    gsap.fromTo(bar, { height: '4%' }, { height: `${8 + 82 * (scores[ti] / max)}%`, duration: 1.4, ease: 'elastic.out(1, 0.6)', delay: ti * 0.15 });
+    gsap.fromTo(bar, { height: '4%' }, { height: `${8 + 82 * (Math.max(0, scores[ti]) / max)}%`, duration: 1.4, ease: 'elastic.out(1, 0.6)', delay: ti * 0.15 });
     gsap.to(obj, { v: scores[ti], duration: 1.2, delay: ti * 0.15, onUpdate: () => { num.textContent = Math.round(obj.v); } });
   });
   gsap.from('.crown', { y: -100, opacity: 0, duration: 0.8, delay: 1.2, ease: 'bounce.out' });
@@ -684,32 +727,50 @@ function renderUseless() {
   gsap.from('#useless .u-row', { x: 200, opacity: 0, stagger: 0.1, duration: 0.45, ease: 'back.out(1.5)', delay: 0.6 });
 }
 
+// Gran final: lo mejor y lo peor de cada ronda, la suma de todas y el podio a bombo y platillo.
 async function showFinal() {
+  await runFinal(tallyCtx, ledger);
+  if (!running) return;
   const s = scores.slice(0, settings.teams);
   const top = Math.max(...s);
   const winners = s.map((v, i) => (v === top ? i : -1)).filter((i) => i >= 0);
-  const lastIdx = s.indexOf(Math.min(...s));
-  const finalJoke = winners.includes(lastIdx) ? '' : loserJoke(TEAMS[lastIdx].name);
+  const losers = s.map((_, i) => i).filter((i) => !winners.includes(i));
+  const finalJoke = losers.length ? loserJoke(losers.map((i) => TEAMS[i].name).join(' y ')) : '';
   publish({ phase: 'final', scores: s, winners, joke: finalJoke });
-  $('#finalJoke').textContent = finalJoke;
+  $('#finalJoke').textContent = '';
   show('final');
   $('#winner').innerHTML = winners.length > 1
     ? '¡EMPATE!'
     : `<span style="color:${TEAMS[winners[0]].color}">${TEAMS[winners[0]].emoji} ${esc(TEAMS[winners[0]].name)}</span>`;
-  $('#finalScores').innerHTML = s.map((v, i) => ({ v, i })).sort((a, b) => b.v - a.v)
-    .map(({ v, i }) => `<div class="fs" style="--c:${TEAMS[i].color}"><span>${TEAMS[i].emoji} ${esc(TEAMS[i].name)}</span><b>${v}</b></div>`).join('');
-  speak(`${winners.length > 1 ? '¡Empate!' : `¡Ganan ${TEAMS[winners[0]].name}!`} ${finalJoke}`, settings.voice);
-  gsap.from('#finalJoke', { opacity: 0, y: 30, delay: 2 });
+  // podio: ganador(es) en el centro y arriba; el resto, abajo con el cartel de perdedores
+  const order = [...losers.slice(0, 1), ...winners, ...losers.slice(1)];
+  $('#finalScores').innerHTML = order.map((i) => {
+    const win = winners.includes(i);
+    return `<div class="fs ${win ? 'win' : 'lose'}" style="--c:${TEAMS[i].color}">
+      <div class="fs-who">${win ? '<span class="fs-crown">👑</span>' : '<span class="fs-tag">PERDEDORES</span>'}<span>${TEAMS[i].emoji} ${esc(TEAMS[i].name)}</span></div>
+      <div class="fs-step"><b>${s[i]}</b><small>${win ? '1º' : `${s.filter((v) => v > s[i]).length + 1}º`}</small></div></div>`;
+  }).join('');
+  sfx.drumroll(2);
+  gsap.from('.fs.lose', { y: 300, opacity: 0, duration: 0.7, stagger: 0.2, ease: 'power2.out' });
+  gsap.from('.fs.win .fs-step', { height: 0, duration: 1.6, delay: 0.6, ease: 'elastic.out(1, 0.6)' });
+  await sleep(2000);
   sfx.fanfare();
   gsap.from('#winner', { scale: 0, rotation: 720, duration: 1.2, ease: 'back.out(1.4)' });
-  gsap.from('.fs', { y: 80, opacity: 0, stagger: 0.15, delay: 0.8 });
-  const end = Date.now() + 4000;
+  gsap.from('.fs-crown', { y: -200, opacity: 0, duration: 1, ease: 'bounce.out' });
+  speak(`${winners.length > 1 ? '¡Empate!' : `¡Ganan ${TEAMS[winners[0]].name}!`} ${finalJoke}`, settings.voice);
+  await sleep(1500);
+  $('#finalJoke').textContent = finalJoke;
+  gsap.from('#finalJoke', { opacity: 0, y: 30 });
+  gsap.fromTo('.fs.lose', { rotation: 0 }, { rotation: -4, duration: 0.5, ease: 'bounce.out' });
+  const end = Date.now() + 7000;
   (function frame() {
-    confetti({ particleCount: 6, angle: 60, spread: 60, origin: { x: 0 } });
-    confetti({ particleCount: 6, angle: 120, spread: 60, origin: { x: 1 } });
+    confetti({ particleCount: 7, angle: 60, spread: 60, origin: { x: 0 } });
+    confetti({ particleCount: 7, angle: 120, spread: 60, origin: { x: 1 } });
     if (Date.now() < end) requestAnimationFrame(frame);
   })();
+  setTimeout(() => confetti({ particleCount: 250, spread: 160, origin: { y: 0.4 } }), 1200);
   running = false;
 }
 
+window.__lc = { get scores() { return scores; }, get ledger() { return ledger; } }; // depuración (consola)
 initLobby();

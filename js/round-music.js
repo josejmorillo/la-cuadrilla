@@ -3,7 +3,7 @@
 // sonido) y pinta los carriles de todos. Los móviles mandan sus toques con hora común (ver music-core.js).
 // Al final: repetición "así habéis sonado" con sus toques reales, puntuación y premios irónicos.
 import { TEAMS, esc } from './common.js';
-import { songFor, buildChart, assignParts, instById, createClock, beatAt, beatMs, songEndMs, judge, judgeTap, calibrate, teamPoints, verdict, WIN } from './music-core.js';
+import { songFor, buildChart, assignParts, instById, createClock, beatAt, beatMs, songEndMs, judge, judgeTap, calibrate, teamPoints, playerPoints, verdict, WIN } from './music-core.js';
 import { createMusicAudio } from './music-audio.js';
 import { musicAwards, musicTeamJoke, replayJoke, tapLabel, TUTORIAL } from './jokes-music.js';
 
@@ -12,7 +12,7 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) * 1.15;
 
 export async function roundMusic(ctx) {
-  const { net, base, publish, $, show, wait, sleep, speak, sfx, intro, activePlayers, addScore, isRunning } = ctx;
+  const { net, base, publish, $, show, wait, sleep, speak, sfx, intro, activePlayers, isRunning } = ctx;
   const gsap = window.gsap;
   const fast = ctx.FAST < 1;
   const song = songFor(fast);
@@ -45,12 +45,12 @@ export async function roundMusic(ctx) {
       $('#musicLyric').textContent = '';
       $('#musicJoke').innerHTML = '';
       $('#musicOver').className = 'music-over';
-      $('#musicInfo').innerHTML = `📱 Mirad el móvil: ahí está vuestro instrumento.<br>1️⃣ Calentamiento: <b>${song.warm} golpes todos juntos</b> (no puntúa) &nbsp; 2️⃣ Cada uno lo suyo &nbsp; 🌟 = <b>¡TODOS!</b>`;
+      $('#musicInfo').innerHTML = `📱 El móvil es vuestro instrumento · 👀 las bolas, aquí<br>1️⃣ <b>${song.warm} golpes de prueba todos juntos</b>: sincronizan los móviles (no puntúan) &nbsp; 2️⃣ Cada uno lo suyo &nbsp; 🌟 = <b>¡TODOS!</b>`;
       $('#musicInfo').classList.add('on');
       const lanes = createLanes($('#musicLanes'), rows, team.color, song);
       lanes.draw(-beatAt(song, 0), {});
       gsap.from('#musicInfo', { y: 40, opacity: 0, duration: 0.5 });
-      speak(`¡La orquesta de ${team.name}! Mirad el móvil.`);
+      speak(`¡La orquesta de ${team.name}! Tocad en el móvil, mirad la pantalla.`);
       await wait(fast ? 25000 : 9000); // wait() ya se acelera con ?fast
       if (!isRunning()) return;
 
@@ -134,11 +134,12 @@ export async function roundMusic(ctx) {
       if (!isRunning()) return;
 
       // 5) veredicto
-      const { pts, avg, tuttiOk } = teamPoints(stats, song);
-      addScore(ti, pts);
+      const { avg, tuttiOk } = teamPoints(stats, song);
+      stats.forEach((s) => { s.pts = playerPoints(s.acc) + 5 * tuttiOk; ctx.joinRound(s.pid); ctx.award(s.pid, s.pts, 'ok', null); });
+      const pts = stats.reduce((a, s) => a + s.pts, 0);
       const awards = musicAwards(stats);
       const joke = musicTeamJoke(team.name, avg);
-      const pub = stats.map(({ pid, name, inst, acc, perfect, good, ok, miss, extras, taps: n, notes }) => ({ pid, name, inst, acc, perfect, good, ok, miss, extras, taps: n, notes }));
+      const pub = stats.map(({ pid, name, inst, acc, perfect, good, ok, miss, extras, taps: n, notes, pts: p }) => ({ pid, name, inst, acc, perfect, good, ok, miss, extras, taps: n, notes, pts: p }));
       publish({ phase: 'music-summary', team: ti, total: pts, avg: Math.round(avg * 100), tuttiOk, tuttiN: song.tutti.length, stats: pub, awards, joke });
       showSummary(ctx, team, stats, awards, pts, tuttiOk, song.tutti.length);
       sfx.drumroll(1.4);
@@ -178,10 +179,10 @@ function stageUpdater(el, over, song) {
     const b = t / beatMs(song) - song.warm - song.countIn;
     let txt = '';
     let ov = '';
-    if (b < -song.warm) ov = `<b>¡PREPARADOS!</b><big>${Math.ceil(-song.warm - b)}</big><small>Primero, calentamiento: todos en cada golpe</small>`;
+    if (b < -song.warm) ov = `<b>¡PREPARADOS!</b><big>${Math.ceil(-song.warm - b)}</big><small>Primero, golpes de prueba: todos</small>`;
     else if (b < 0) {
       ov = `<b>🔥 CALENTAMIENTO · NO PUNTÚA</b><span>¡Todos en cada golpe!</span><big>${Math.ceil(-b)}</big><small>golpes para empezar de verdad</small>`;
-      txt = 'Calentad, que aún no cuenta…';
+      txt = 'Tocad todos: así se sincronizan los móviles';
     } else if (b >= song.end) txt = '🎉 ¡FIN!';
     else txt = (song.lyrics.find(([a, z]) => b >= a - 0.5 && b < z - 0.5) || [, , ''])[2];
     if (b >= -0.5 && b < 1.2) ov = '<b class="go">¡AHORA SÍ! 🎵</b>';
@@ -260,6 +261,32 @@ function createLanes(canvas, rows, color, song) {
   const flashes = {};
   const labels = {};
   const icons = rows.map((r) => instById(r.inst));
+  // Etiqueta fija de cada fila (emoji + nombre + instrumento) pintada una vez en un lienzo aparte:
+  // dibujar emojis y texto con fuentes web en cada fotograma era lo que más frenaba la pantalla.
+  let labelCache = { key: '', imgs: [] };
+  const labelImgs = (rh, labelW, dpr) => {
+    const key = `${Math.round(rh)}|${Math.round(labelW)}|${dpr}`;
+    if (labelCache.key === key) return labelCache.imgs;
+    const imgs = rows.map((r, k) => {
+      const c = document.createElement('canvas');
+      c.width = Math.ceil(labelW); c.height = Math.ceil(rh);
+      const g = c.getContext('2d');
+      const cy = rh / 2;
+      g.textAlign = 'left';
+      g.textBaseline = 'middle';
+      g.font = `${Math.min(rh * 0.5, 64 * dpr)}px serif`;
+      g.fillText(icons[k].emoji, 14 * dpr, cy);
+      g.fillStyle = '#fff4dc';
+      g.font = `800 ${Math.min(rh * 0.3, 34 * dpr)}px 'Bricolage Grotesque', sans-serif`;
+      g.fillText(r.name, 14 * dpr + rh * 0.62, cy - rh * 0.12, labelW - rh * 0.7);
+      g.fillStyle = 'rgba(255,244,220,.6)';
+      g.font = `${Math.min(rh * 0.18, 20 * dpr)}px 'Bricolage Grotesque', sans-serif`;
+      g.fillText(icons[k].name, 14 * dpr + rh * 0.62, cy + rh * 0.2, labelW - rh * 0.7);
+      return c;
+    });
+    if (document.fonts?.status !== 'loading') labelCache = { key, imgs }; // si la fuente aún carga, repetir luego
+    return imgs;
+  };
   const fit = () => {
     const dpr = window.devicePixelRatio || 1;
     const r = canvas.getBoundingClientRect();
@@ -286,6 +313,7 @@ function createLanes(canvas, rows, color, song) {
       const rh = Math.min(H / rows.length, 150 * dpr);
       const top = (H - rh * rows.length) / 2;
       const X = (ms) => hx + (ms - t) * px;
+      const lbl = labelImgs(rh, labelW, dpr);
       const bms = beatMs(song);
       const first = Math.floor((t - BEHIND) / bms); const lastB = Math.ceil((t + AHEAD) / bms);
       for (let k = first; k <= lastB; k++) {
@@ -302,17 +330,8 @@ function createLanes(canvas, rows, color, song) {
         g.fillRect(0, y + 2 * dpr, W, rh - 4 * dpr);
         const fl = Math.max(0, 1 - (nowP - (flashes[r.id] || 0)) / 220);
         if (fl > 0) { g.fillStyle = `rgba(255,201,60,${0.25 * fl})`; g.fillRect(0, y + 2 * dpr, W, rh - 4 * dpr); }
-        // etiqueta
-        g.textAlign = 'left';
+        g.drawImage(lbl[k], 0, y);
         g.textBaseline = 'middle';
-        g.font = `${Math.min(rh * 0.5, 64 * dpr)}px serif`;
-        g.fillText(icons[k].emoji, 14 * dpr, cy);
-        g.fillStyle = '#fff4dc';
-        g.font = `800 ${Math.min(rh * 0.3, 34 * dpr)}px 'Bricolage Grotesque', sans-serif`;
-        g.fillText(r.name, 14 * dpr + rh * 0.62, cy - rh * 0.12, labelW - rh * 0.7);
-        g.fillStyle = 'rgba(255,244,220,.6)';
-        g.font = `${Math.min(rh * 0.18, 20 * dpr)}px 'Bricolage Grotesque', sans-serif`;
-        g.fillText(icons[k].name, 14 * dpr + rh * 0.62, cy + rh * 0.2, labelW - rh * 0.7);
         // aro: se llena cuanto más cerca está la próxima nota
         let near = Infinity;
         for (const n of r.chart) if (Math.abs(n.t - t) < Math.abs(near)) near = n.t - t;
@@ -407,6 +426,7 @@ function showSummary(ctx, team, stats, awards, pts, tuttiOk, tuttiN) {
       <div class="m-inst">${inst.emoji}</div>
       <div class="m-name">${esc(s.name)}<small>${esc(inst.name)}</small></div>
       <div class="m-pct"><b data-v="${pct}">0</b>%<em>${verdict(s.acc)}</em></div>
+      <div class="m-pts ${s.pts < 0 ? 'neg' : ''}">${s.pts > 0 ? '+' : ''}${s.pts} pts</div>
       <div class="m-bar"><span style="width:${pct}%"></span></div>
       <div class="m-stats">⭐ ${s.perfect} · 👍 ${s.good + s.ok} · ❌ ${s.miss} · 🥁 ${s.taps}/${s.notes}</div>
     </div>`;

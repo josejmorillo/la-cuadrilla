@@ -55,9 +55,10 @@ export const checkGuess = (guess, keys, found = []) => classifyGuess(guess, keys
 
 // Puntos: cada palabra vale 300 al instante y 100 al límite, para quien la acierta primero.
 // Cada intento fallido resta a quien lo hace (y a su equipo). El dibujante gana un bonus por palabra.
-export const wordPoints = (ms, limitMs) => Math.round(100 + 200 * Math.max(0, 1 - ms / limitMs));
-export const FAIL_PENALTY = 50;
-export const DRAWER_BONUS = 50; // por cada palabra que aciertan sus compañeros
+// Acertar una palabra +10 (+5 si es en la primera mitad del tiempo) · cada fallo −5 · el dibujante +5 por palabra.
+export const wordPoints = (ms, limitMs) => 10 + (ms <= limitMs / 2 ? 5 : 0);
+export const FAIL_PENALTY = 5;
+export const DRAWER_BONUS = 5; // por cada palabra que aciertan sus compañeros
 export const LOCK_MS = 2000; // bloqueo tras un fallo
 
 // Pistas: posiciones [palabra, letra] que se van revelando con el tiempo (al 50 % y al 75 %).

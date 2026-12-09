@@ -32,7 +32,7 @@ test('orden alterno, palabra para el primero, fallos y clasificación', () => {
   ev = ingest({ x: { found: { 0: 3000, 2: 9000 } }, y: { found: { 0: 2000, 1: 5000 }, fails: 2 } }, st, ['x', 'y', 'z'], 60000);
   expect(ev).toEqual([{ t: 'word', id: 'x', j: 2, ms: 9000 }]); // solo lo nuevo
   const rows = scoreTurn(st, [['x', { name: 'X' }], ['y', { name: 'Y' }], ['z', { name: 'Z' }]], 60000);
-  expect(rows.map((r) => [r.words, r.fails, r.pts])).toEqual([[1, 0, 270], [2, 2, 293 + 283 - 100], [0, 0, 0]]);
+  expect(rows.map((r) => [r.words, r.fails, r.pts])).toEqual([[1, 0, 15], [2, 2, 15 + 15 - 10], [0, 0, 0]]); // +10 (+5 rápido) por palabra, −5 por fallo
   const r = rankPlayers({ p: { pts: 500, fails: 2, ms: [] }, q: { pts: 500, fails: 0, ms: [] }, s: { pts: 900, fails: 9, ms: [] } });
   expect(r.map((x) => x.id)).toEqual(['s', 'q', 'p']);
 });
@@ -121,11 +121,12 @@ test('ronda de dibujo: palabras compartidas, avisos, fallos, rendirse y clasific
     }
   }
 
-  await screen.waitForSelector('#drawRank.active', { timeout: 30_000 });
-  await expect(screen.locator('#rankBest li').first()).toContainText('Dani');
-  await screen.waitForTimeout(400); await expect(screen.locator('#rankJoke p')).toHaveCount(0); // con voz: chiste solo hablado
-  await screen.screenshot({ path: `${SHOTS}/d3-clasificacion.png` });
-  await expect(ph('Dani').locator('#msgText')).toContainText('mejor');
+  // recuento común: pirámide por equipo con los puntos de cada uno
+  await screen.waitForSelector('#tally.active', { timeout: 30_000 });
+  await screen.waitForSelector('.t-row');
+  await expect(ph('Dani').locator('#msgText')).toContainText('+');
+  await screen.waitForTimeout(1500);
+  await screen.screenshot({ path: `${SHOTS}/d3-recuento.png` });
 
   await screen.waitForSelector('#final.active', { timeout: 40_000 });
   await expect(screen.locator('#winner')).not.toBeEmpty();
@@ -153,11 +154,11 @@ test('bots: 2 equipos de 3 simulados juegan la ronda de dibujo sola', async ({ p
   await page.click('#startBtn');
   await page.waitForSelector('#drawStamp.on', { timeout: 60_000 });
   await page.screenshot({ path: `${SHOTS}/b1-resultado-bots.png` });
-  await page.waitForSelector('#drawRank.active', { timeout: 120_000 });
-  await expect(page.locator('#rankBest li')).toHaveCount(3);
-  await expect(page.locator('#rankWorst li')).toHaveCount(3);
-  await page.waitForTimeout(400); await expect(page.locator('#rankJoke p')).toHaveCount(0); // con voz: chiste solo hablado
-  await page.screenshot({ path: `${SHOTS}/b2-clasificacion-bots.png` });
+  await page.waitForSelector('#tally.active', { timeout: 120_000 });
+  await expect(page.locator('.t-row')).toHaveCount(3, { timeout: 10_000 }); // primer equipo: sus 3 jugadores en pirámide
+  await page.screenshot({ path: `${SHOTS}/b2-recuento-bots.png` });
+  await page.waitForSelector('.t-cmp', { timeout: 20_000 }); // y la comparación de barras
+  await page.screenshot({ path: `${SHOTS}/b3-barras-bots.png` });
   await page.waitForSelector('#final.active', { timeout: 40_000 });
   await page.click('#againBtn');
   await page.click('[data-bots="0"]');
@@ -171,5 +172,5 @@ test('prueba rápida: 1 dibujo por equipo → solo 2 turnos', async ({ page }) =
   await page.selectOption('#drawTurns', '1');
   await page.click('#startBtn');
   await expect(page.locator('#drawTeam .turn-n')).toHaveText('Dibujo 1 / 2', { timeout: 30_000 });
-  await page.waitForSelector('#drawRank.active', { timeout: 60_000 });
+  await page.waitForSelector('#tally.active', { timeout: 60_000 });
 });

@@ -28,7 +28,7 @@ export const CFG = {
   drift: { min: 30, max: 70, every: [2, 5], pull: 1.1 }, // grados/s, segundos entre cambios, fuerza
   crashFreeze: 1.8, // segundos parado tras un choque (caída por la cornisa o pino)
   ghost: 3, // segundos de invulnerabilidad (parpadeando) al volver; no se acaba encima de un obstáculo
-  crashPenalty: 150, // puntos que resta cada choque
+  crashPenalty: 5, // puntos que resta cada choque
   // Rebufo: el que va detrás acelera más (gravedad, velocidad punta y empuje × boost) para poder adelantar.
   // boost = 1 + min(max, distancia al líder / per). Con 30 m de desventaja → ×2 (punta ≈ 11 m/s).
   catchup: { per: 30, max: 1 },
@@ -272,14 +272,11 @@ export function safeY(track, y) {
 // ---------- puntuación ----------
 // Sin vidas: hay que llegar a la meta. En meta: 1500 + hasta 1500 por rapidez − 150 por choque (mín. 300).
 // Si se acaba el tiempo sin llegar: hasta 1200 por distancia − 150 por choque (mín. 0). Máx. 3000.
-export function sleighPoints(s, track) {
-  const crashes = s.crashes.length * CFG.crashPenalty;
-  if (s.status === 'done') {
-    const par = track.L / 5.4;
-    const speed = clamp((CFG.timeLimit - s.finishT) / (CFG.timeLimit - par), 0, 1);
-    return Math.round(Math.max(300, 1500 + 1500 * speed - crashes));
-  }
-  return Math.round(Math.max(0, 1200 * clamp(s.y / track.L, 0, 1) - crashes));
+// Puntos para CADA reno del equipo: en meta +30 (+10 si llega el primero); si no, hasta +20 según lo recorrido.
+// Los choques restan aparte (CFG.crashPenalty) a quien soltó el último pedo antes del golpe.
+export function sleighPoints(s, track, first = false) {
+  if (s.status === 'done') return 30 + (first ? 10 : 0);
+  return Math.round(20 * clamp(s.y / track.L, 0, 1));
 }
 
 // ---------- piloto automático (bots y pruebas) ----------

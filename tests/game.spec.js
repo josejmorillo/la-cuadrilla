@@ -75,9 +75,9 @@ test('partida completa: el equipo que acierta más rápido gana', async ({ conte
 
   await screen.waitForSelector('#final.active', { timeout: 30_000 });
   await expect(screen.locator('#winner')).toContainText('Polvorones');
-  // Carla acierta las 8 → mínimo 8 × 500 puntos; si se pierden respuestas, el test lo detecta
+  // Carla acierta todas → mínimo 10 puntos por pregunta; si se pierden respuestas, el test lo detecta
   const polv = Number(await screen.locator('.fs', { hasText: 'Polvorones' }).locator('b').textContent());
-  expect(polv).toBeGreaterThanOrEqual(questions.length * 500);
+  expect(polv).toBeGreaterThanOrEqual(questions.length * 10);
   await screen.waitForTimeout(800);
   await screen.screenshot({ path: `${SHOTS}/5-final.png` });
   await expect(phones[2].page.locator('#msgText')).toHaveText('¡CAMPEONES!');

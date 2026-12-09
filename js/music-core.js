@@ -169,4 +169,6 @@ export function judgeTap(chart, t) {
   return { err, note: best, grade: a <= WIN.perfect ? 'p' : a <= WIN.good ? 'g' : a <= WIN.ok ? 'o' : 'x' };
 }
 
+// Puntos de cada músico según su precisión (mismas franjas que el veredicto) · cada ¡TODOS! logrado, +5 a cada uno.
+export const playerPoints = (acc) => (acc >= 0.85 ? 30 : acc >= 0.65 ? 20 : acc >= 0.4 ? 10 : acc >= 0.2 ? 0 : -5);
 export const verdict = (acc) => (acc >= 0.85 ? 'Virtuoso' : acc >= 0.65 ? 'Afinado' : acc >= 0.4 ? 'Pasable' : acc >= 0.2 ? 'Ruido' : 'Delito');
