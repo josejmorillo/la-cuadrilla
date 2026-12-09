@@ -50,7 +50,7 @@ export async function roundMusic(ctx) {
       const lanes = createLanes($('#musicLanes'), rows, team.color, song);
       lanes.draw(-beatAt(song, 0), {});
       gsap.from('#musicInfo', { y: 40, opacity: 0, duration: 0.5 });
-      speak(`¡La orquesta de ${team.name}! Mirad el móvil: cada uno tiene su instrumento. Primero calentamos: todos a la vez, en cada golpe.`);
+      speak(`¡La orquesta de ${team.name}! Mirad el móvil.`);
       await wait(fast ? 25000 : 9000); // wait() ya se acelera con ?fast
       if (!isRunning()) return;
 
@@ -152,7 +152,7 @@ export async function roundMusic(ctx) {
       });
       if (avg >= 0.6) { sfx.correct(); window.confetti?.({ particleCount: 90, spread: 80, origin: { y: 0.6 } }); } else sfx.wrong();
       await sleep(800);
-      ctx.showJoke('#msJoke', [...awards.map((a) => a.line), joke]);
+      ctx.showJoke('#msJoke', [...awards.slice(0, 1).map((a) => a.line), joke]); // máx. 2 frases; el resto, en las tarjetas
       await wait(9000 + 3500 * awards.length);
     }
   } finally {

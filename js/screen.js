@@ -6,7 +6,7 @@ import { TEAMS, OPTIONS, scoreFor, shuffle, roomCode, fmtMs, esc, norm } from '.
 import { revealJokes, scoresJoke, loserJoke, voiceTemplates as quizVoice } from './jokes.js';
 import { voiceTemplates as musicVoice } from './jokes-music.js';
 import { voiceTemplates as sleighVoice } from './jokes-sleigh.js';
-import { voiceCfg, saveVoiceCfg, premiumReady, voiceProblem, listVoices, voicePending, prewarm, clearVoiceCache, voiceIdle, stopVoice, preload } from './voice.js';
+import { voiceCfg, saveVoiceCfg, premiumReady, voiceProblem, listVoices, voicePending, prewarm, clearVoiceCache, voiceIdle, stopVoice, preload, voiceCredits } from './voice.js';
 import { roundDraw } from './round-draw.js';
 import { isValidPhrase } from './draw-words.js';
 import { roundMusic } from './round-music.js';
@@ -50,14 +50,17 @@ document.addEventListener('keydown', (e) => {
 // Esc dos veces (en 2 s): corta la partida y vuelve al lobby con la misma sala (los jugadores siguen dentro).
 // Se recarga la página para matar cualquier ronda a medias (temporizadores, escuchas, bots).
 let escAt = 0;
+// En pantalla completa el navegador se come el primer Esc (solo sale de pantalla completa y la página no lo
+// recibe): salir de pantalla completa durante la partida cuenta como la primera pulsación.
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && running) abortGame(); });
 async function abortGame() {
-  if (Date.now() - escAt > 2000) {
+  if (Date.now() - escAt > 3000) {
     escAt = Date.now();
     const el = document.createElement('div');
     el.className = 'esc-hint';
     el.textContent = 'Pulsa Esc otra vez para salir al lobby';
     document.body.append(el);
-    setTimeout(() => el.remove(), 2000);
+    setTimeout(() => el.remove(), 3000);
     return;
   }
   running = false;
@@ -127,7 +130,8 @@ function renderTeams() {
   cols.style.setProperty('--n', settings.teams);
   cols.innerHTML = TEAMS.slice(0, settings.teams).map((t, ti) => {
     const list = Object.entries(players).filter(([, p]) => p?.team === ti);
-    return `<div class="team-col" style="--c:${t.color}">
+    const size = list.length > 6 ? 'many lots' : list.length > 3 ? 'many' : '';
+    return `<div class="team-col ${size}" style="--c:${t.color}">
       <h3><span>${t.emoji}</span>${esc(t.name)}</h3>
       <ul>${list.map(([id, p]) => `<li data-id="${id}" title="Clic para expulsar">${p.bot ? '🤖 ' : ''}${esc(p.name)}</li>`).join('') || '<li class="empty">esperando…</li>'}</ul>
     </div>`;
@@ -221,7 +225,16 @@ function initVoicePanel() {
   $('#vOn').checked = voiceCfg.on;
   refresh();
 
-  $('#voiceBtn').onclick = () => { msg(voiceProblem()); dlg.showModal(); };
+  // Al abrir el panel: créditos que quedan y cuándo se renuevan (si la clave tiene permiso para leerlo)
+  const showCredits = async () => {
+    const c = await voiceCredits();
+    if (!c) return;
+    if (c.error === 'perm') { $('#vCredits').textContent = 'Para ver aquí los créditos que quedan, dale a la clave el permiso «User → Read» en ElevenLabs.'; return; }
+    if (c.error) return;
+    const when = c.resetAt ? c.resetAt.toLocaleDateString('es-ES', { day: 'numeric', month: 'long' }) : '¿?';
+    $('#vCredits').textContent = `Créditos: quedan ${c.left.toLocaleString('es-ES')} de ${c.limit.toLocaleString('es-ES')} caracteres · se renuevan el ${when}`;
+  };
+  $('#voiceBtn').onclick = () => { msg(voiceProblem()); $('#vCredits').textContent = ''; dlg.showModal(); showCredits(); };
   window.addEventListener('lc-voice-problem', (e) => {
     msg(`${e.detail} → usando la voz normal.`);
     refresh();

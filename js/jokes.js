@@ -177,10 +177,10 @@ export function personalLine(row, rank, okCount) {
 // r = { drawerName, team, ok (nº acertantes), of (nº que adivinan), pass, fastest: {n, ms}, spammer: {n, f} }
 export function turnJokes(r) {
   const vars = { n: r.drawerName, team: r.team, k: r.ok, m: r.of };
-  const out = [pick(r.pass && r.ok < r.of ? 'turnPass' : r.ok === r.of && r.of ? 'turnAll' : r.ok ? 'turnSome' : 'turnNone', vars)];
-  if (r.spammer?.f >= 3) out.push(pick('turnSpam', { g: r.spammer.n, f: r.spammer.f }));
-  else if (r.fastest && r.ok) out.push(pick('turnFast', { g: r.fastest.n, s: sayMs(r.fastest.ms) }));
-  return out;
+  // una sola frase por dibujo: a veces la del más rápido o la del que más falla, si no la del resultado
+  if (r.spammer?.f >= 3 && Math.random() < 0.4) return [pick('turnSpam', { g: r.spammer.n, f: r.spammer.f })];
+  if (r.fastest && r.ok && Math.random() < 0.3) return [pick('turnFast', { g: r.fastest.n, s: sayMs(r.fastest.ms) })];
+  return [pick(r.pass && r.ok < r.of ? 'turnPass' : r.ok === r.of && r.of ? 'turnAll' : r.ok ? 'turnSome' : 'turnNone', vars)];
 }
 
 // Avisos en directo (pantalla y móviles) cuando alguien acierta o falla una palabra.
@@ -189,7 +189,7 @@ export const failJoke = (n, g, p, m) => pick('evFail', { n, g: g || '…', p, m:
 
 // Clasificación final de la ronda: elogio al primero y pulla al último.
 export function rankJokes(best, worst) {
-  const out = [pick('rankBest', { n: best.n })];
-  if (worst && worst !== best) out.push(pick(worst.fails >= 2 ? 'rankWorstFails' : 'rankWorst', { n: worst.n, f: worst.fails }));
-  return out;
+  // una sola frase: elogio al mejor o pulla al peor
+  if (worst && worst !== best && Math.random() < 0.5) return [pick(worst.fails >= 2 ? 'rankWorstFails' : 'rankWorst', { n: worst.n, f: worst.fails })];
+  return [pick('rankBest', { n: best.n })];
 }

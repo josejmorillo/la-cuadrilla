@@ -29,6 +29,10 @@ export const CFG = {
   crashFreeze: 1.8, // segundos parado tras un choque (caída por la cornisa o pino)
   ghost: 3, // segundos de invulnerabilidad (parpadeando) al volver; no se acaba encima de un obstáculo
   crashPenalty: 150, // puntos que resta cada choque
+  // Rebufo: el que va detrás acelera más (gravedad, velocidad punta y empuje × boost) para poder adelantar.
+  // boost = 1 + min(max, distancia al líder / per). Con 30 m de desventaja → ×2 (punta ≈ 11 m/s).
+  catchup: { per: 30, max: 1 },
+  bumpKick: 3.5, // m/s extra que se lleva cada trineo al chocar con otro (antes solo el rebote)
   timeLimit: 180, // seguridad: si no llegan, se acaba (sin vidas: solo hay que llegar a la meta)
 };
 
@@ -230,11 +234,13 @@ export function step(s, track, dt = CFG.dt) {
   s.om *= Math.exp(-CFG.angDrag * dt);
   s.th += s.om * dt;
   s.vx += wind(s) * dt;
-  s.vy += CFG.gravity * dt;
+  const boost = s.boost || 1;
+  s.vy += CFG.gravity * boost * dt;
   s.vx *= Math.exp(-CFG.dragX * dt);
-  s.vy *= Math.exp(-CFG.dragY * dt);
+  s.vy *= Math.exp(-(CFG.dragY / Math.sqrt(boost)) * dt);
   const sp = Math.hypot(s.vx, s.vy);
-  if (sp > CFG.vMax) { s.vx *= CFG.vMax / sp; s.vy *= CFG.vMax / sp; }
+  const vMax = CFG.vMax * boost;
+  if (sp > vMax) { s.vx *= vMax / sp; s.vy *= vMax / sp; }
   if (s.vy < -2) s.vy = -2;
   s.x += s.vx * dt;
   s.y = Math.max(0, s.y + s.vy * dt);

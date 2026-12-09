@@ -63,7 +63,12 @@ async function synth(text, retry = 2) {
     // Solo se da la voz pro por perdida (toda la sesión) si la clave no vale o no quedan créditos. Antes también
     // con un 429 cuyo texto mencionara "quota/credit": a mitad de partida pasaba a la voz de Windows para siempre.
     if (r.status !== 429 && (r.status === 401 || r.status === 402 || /quota_exceeded|invalid_api_key|insufficient/i.test(msg))) {
-      broken = `ElevenLabs ${r.status}: ${msg.slice(0, 160)}`;
+      const keyCap = msg.match(/API key \(([^)]*)\) quota of (\d+)/);
+      broken = keyCap
+        ? `La clave «${keyCap[1]}» ha gastado su límite de ${keyCap[2]} créditos. Súbelo o quítalo en ElevenLabs → Developers → API Keys (o crea otra clave). Lo ya generado sigue sonando.`
+        : /quota/i.test(msg)
+          ? 'ElevenLabs: sin créditos este mes (se renuevan cada mes en la fecha de tu plan). Lo ya generado sigue sonando.'
+          : `ElevenLabs ${r.status}: ${msg.slice(0, 160)}`;
       window.dispatchEvent(new CustomEvent('lc-voice-problem', { detail: broken }));
     }
     throw new Error(`ElevenLabs ${r.status}: ${msg.slice(0, 200)}`);
@@ -72,6 +77,23 @@ async function synth(text, retry = 2) {
 }
 
 const inflight = new Map();
+async function cachedBlob(text) {
+  const hit = await (await caches.open(CACHE)).match(await cacheUrl(text));
+  return hit ? hit.blob() : null;
+}
+
+// Créditos de la cuenta: { used, limit, left, resetAt (Date) } o null si la clave no tiene permiso para verlo.
+export async function voiceCredits(key = voiceCfg.key) {
+  if (!key) return null;
+  try {
+    const r = await fetch(`${API}/user/subscription`, { headers: { 'xi-api-key': key } });
+    if (!r.ok) return { error: /user_read/.test(await r.text().catch(() => '')) ? 'perm' : r.status };
+    const s = await r.json();
+    const used = s.character_count ?? 0;
+    const limit = s.character_limit ?? 0;
+    return { used, limit, left: Math.max(0, limit - used), tier: s.tier, resetAt: s.next_character_count_reset_unix ? new Date(s.next_character_count_reset_unix * 1000) : null };
+  } catch { return null; }
+}
 async function isCached(text) {
   const cache = await caches.open(CACHE);
   return Boolean(await cache.match(await cacheUrl(text)));
@@ -169,7 +191,16 @@ export function speakParts(parts, fallback) {
 async function run(parts, fallback, my) {
   const list = (Array.isArray(parts) ? parts : [parts]).map((p) => String(p ?? '').trim()).filter(Boolean);
   if (!premiumReady()) {
-    for (const p of list) { if (my !== token) return; await fallback(stripTags(p)); }
+    // Sin créditos (o clave rechazada): lo que ya está en la caché sigue sonando con la voz pro (no gasta);
+    // solo lo nuevo va con la voz del navegador.
+    const cachedOnly = broken && voiceCfg.on && voiceCfg.key && voiceCfg.voiceId && window.caches && window.crypto?.subtle;
+    for (const p of list) {
+      if (my !== token) return;
+      const blob = cachedOnly ? await cachedBlob(ttsText(p)).catch(() => null) : null;
+      if (my !== token) return;
+      if (blob && (await play(blob, my))) continue;
+      await fallback(stripTags(p));
+    }
     return;
   }
   // se piden todas a la vez; se reproducen en orden

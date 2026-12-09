@@ -15,8 +15,7 @@ function pick(cat, vars = {}) {
 
 const T = {
   tutorial: [
-    '[excited] Los renos se han comido los polvorones… [laughs] y van propulsados.',
-    'Pulsad y vuestro reno empuja el trineo al lado contrario. Llegad a la meta sin estamparos. ¡Probad vuestros gases!',
+    '[excited] Los renos se han comido los polvorones… [laughs] y van propulsados. ¡Probad vuestros gases!',
   ],
   go: [
     '[excited] ¡Que empiece la traca!',

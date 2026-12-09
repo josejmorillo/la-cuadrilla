@@ -40,6 +40,8 @@ test('voz pro: pide a ElevenLabs con etiquetas, reproduce y la segunda vez sale 
   const reqs = [];
   await page.route('https://api.elevenlabs.io/**', (route) => {
     const req = route.request();
+    // el panel consulta los créditos al abrirse: no cuenta como petición de voz
+    if (req.url().includes('/user/subscription')) return route.fulfill({ status: 200, contentType: 'application/json', body: '{"character_count":100,"character_limit":10000,"next_character_count_reset_unix":1767225600}' });
     reqs.push({ url: req.url(), key: req.headers()['xi-api-key'], body: req.postDataJSON() });
     return route.fulfill({ status: 200, contentType: 'audio/mpeg', body: silentWav() });
   });
@@ -49,6 +51,7 @@ test('voz pro: pide a ElevenLabs con etiquetas, reproduce y la segunda vez sale 
   await expect(page.locator('#voiceState')).toHaveText('Voz pro: Prueba');
 
   await page.click('#voiceBtn');
+  await expect(page.locator('#vCredits')).toContainText(/quedan 9.?900 de 10.000/);
   await page.click('#vTest');
   await expect.poll(() => reqs.length).toBe(1);
   expect(reqs[0].url).toContain('/text-to-speech/voz1');

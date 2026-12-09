@@ -174,9 +174,10 @@ export async function roundSleigh(ctx) {
   // ---------- física (paso fijo, con setInterval para no depender del repintado) ----------
   let simT = 0;
   let lastSpeak = 0;
+  // Comentarios en carrera: pocos para no saturar (choques: como mucho uno cada 10 s y no siempre)
   const say = (line, force = false) => {
     const now = performance.now();
-    if (!force && now - lastSpeak < 3500) return;
+    if (!force && (now - lastSpeak < 10000 || Math.random() < 0.4)) return;
     lastSpeak = now;
     speak(line);
   };
@@ -210,7 +211,7 @@ export async function roundSleigh(ctx) {
       T.rd.forEach(stopFart);
       sfx.correct();
       window.confetti?.({ particleCount: 120, spread: 70, origin: { x: (T.i + 0.5) / teams.length, y: 0.3 } });
-      say(doneLine(name, `${Math.round(T.s.finishT)} segundos`), true);
+      if (!teams.some((o) => o !== T && o.s.status === 'done')) say(doneLine(name, `${Math.round(T.s.finishT)} segundos`), true); // solo el primero en llegar
     }
   }
 
@@ -234,7 +235,7 @@ export async function roundSleigh(ctx) {
       B.x += nx * push; B.y += ny * push;
       const rel = (B.vx - A.vx) * nx + (B.vy - A.vy) * ny;
       if (rel >= 0) continue;
-      const imp = -rel * 0.9; // casi elástico
+      const imp = -rel * 0.9 + CFG.bumpKick; // rebote + empujón extra: el golpe se nota
       A.vx -= nx * imp; A.vy -= ny * imp;
       B.vx += nx * imp; B.vy += ny * imp;
       if (performance.now() - (bumpAt || 0) > 400) { bumpAt = performance.now(); sfx.pop(); teams[i].shake = teams[j].shake = 0.4; }
@@ -244,6 +245,12 @@ export async function roundSleigh(ctx) {
 
   function physics(dt) {
     simT += dt;
+    // rebufo: cuanto más lejos del líder, más acelera (solo con varios equipos en carrera)
+    const racing = teams.filter((T) => T.s.status === 'play');
+    const top = Math.max(0, ...racing.map((T) => T.s.y));
+    for (const T of teams) {
+      T.s.boost = teams.length > 1 && T.s.status === 'play' ? 1 + Math.min(CFG.catchup.max, (top - T.s.y) / CFG.catchup.per) : 1;
+    }
     for (const T of teams) {
       const live = T.s.status === 'play' || T.s.status === 'ready';
       for (const r of T.rd) {
@@ -253,7 +260,7 @@ export async function roundSleigh(ctx) {
         let secs = 0;
         if (r.on) { secs += dt; if (!r.bot) r.applied += dt * 1000; }
         if (r.pend > 0) { secs += r.pend; puff(T, r, 3); r.glow = 1; r.pend = 0; }
-        if (secs > 0 && applyThrust(T.s, r, T.acc, secs)) {
+        if (secs > 0 && applyThrust(T.s, r, T.acc * (T.s.boost || 1), secs)) {
           T.farts[r.pid] = (T.farts[r.pid] || 0) + secs;
           T.lastFart = { pid: r.pid, t: T.s.t };
           if (r.on && rnd() < 0.5) puff(T, r);
@@ -764,7 +771,7 @@ export async function roundSleigh(ctx) {
       gsap.to(o, { v: Number(el.dataset.v), duration: 1.4, delay: 0.3 + k * 0.2, onUpdate: () => { el.textContent = Math.round(o.v); } });
     });
     gsap.from('.sl-card', { y: 80, opacity: 0, rotation: () => gsap.utils.random(-5, 5), stagger: 0.15, duration: 0.6, ease: 'back.out(1.8)' });
-    ctx.showJoke('#slSumJoke', [joke, ...awards.slice(0, teams.length > 2 ? 1 : 2).map((a) => a.line)]);
+    ctx.showJoke('#slSumJoke', [joke]); // los premios ya se ven en las tarjetas
     if (anyDone) window.confetti?.({ particleCount: 160, spread: 100, origin: { y: 0.5 } });
     await wait(16000);
   } finally {
