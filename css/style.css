@@ -90,7 +90,7 @@ button { font: inherit; cursor: pointer; }
   font-family: var(--shade); font-weight: 400; font-size: min(8.5vw, 13vh); line-height: 1; color: var(--gold);
   text-shadow: 0 0 30px rgba(255, 201, 60, .45), 6px 6px 0 var(--velvet);
 }
-.lobby-grid { flex: 1; display: grid; grid-template-columns: auto 1fr; gap: 3vw; align-items: center; min-height: 0; padding: 1.5vh 0; overflow: hidden; }
+.lobby-grid { flex: 1; display: grid; grid-template-columns: auto 1fr; grid-template-rows: minmax(0, 1fr); gap: 3vw; align-items: center; min-height: 0; padding: 1.5vh 0; overflow: hidden; }
 .join-card {
   background: var(--cream); color: var(--ink); border: 6px solid var(--ink); border-radius: 18px; padding: 1.4vh 1.4vw;
   box-shadow: 14px 14px 0 var(--ink); transform: rotate(-2.5deg); text-align: center; max-width: 30vw;
@@ -498,3 +498,20 @@ body.pad {
 .panel .ctl.quick { gap: .25em; }
 .panel .ctl.quick button { width: 1.9em; height: 1.9em; font-size: .9rem; box-shadow: 2px 2px 0 var(--ink); }
 .controls .big-btn { font-size: clamp(1rem, 2.6vh, 1.6rem); padding: .3em 1em; }
+
+/* --- lobby en pantallas bajas (portátil, ventana sin pantalla completa): todo más compacto para que
+   las opciones no tapen los equipos --- */
+@media (max-height: 820px) {
+  .logo h1 { font-size: min(7vw, 10vh); }
+  .logo .kicker { font-size: clamp(.7rem, 1.8vh, 1rem); }
+  .qr { width: min(17vh, 15vw); }
+  .join-card { padding: 1vh 1vw; box-shadow: 9px 9px 0 var(--ink); }
+  .join-hint { font-size: clamp(.75rem, 2vh, 1rem); }
+  .room { font-size: 1.1rem; }
+  .room b { font-size: clamp(1.2rem, 4vh, 2rem); }
+  .team-col { padding: 1vh .8vw; }
+  .team-col h3 { font-size: clamp(1rem, 1.8vw, 1.7rem); margin-bottom: .6vh; }
+  .controls { gap: 1.4vh; }
+  .panel { padding: .5vh .7vw .6vh; gap: .4vh; }
+  .lobby-grid { padding: 1vh 0; }
+}

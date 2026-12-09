@@ -201,7 +201,8 @@ function initVoicePanel() {
   const msg = (t) => { $('#vMsg').textContent = t; };
   const refresh = () => {
     $('#voiceBtn').classList.toggle('on', premiumReady());
-    $('#voiceState').textContent = premiumReady() ? `Voz pro: ${voiceCfg.voiceName || 'activa'}` : 'Voz pro';
+    $('#voiceState').textContent = premiumReady() ? 'Voz pro ✓' : 'Voz pro'; // corto: si no, empuja «¡Empezar!» a otra fila
+    $('#voiceBtn').title = premiumReady() ? `Voz expresiva con ElevenLabs: ${voiceCfg.voiceName || 'activa'}` : 'Voz expresiva con ElevenLabs';
   };
   const fillVoices = (list) => {
     const opt = (v) => `<option value="${esc(v.id)}">${esc(v.name)}${v.lang ? ` (${esc(v.lang)})` : ''}</option>`;

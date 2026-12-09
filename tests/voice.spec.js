@@ -48,7 +48,8 @@ test('voz pro: pide a ElevenLabs con etiquetas, reproduce y la segunda vez sale 
   await setup(page, CFG);
   await page.goto('/screen.html?net=local');
   await expect(page.locator('#voiceBtn')).toHaveClass(/on/);
-  await expect(page.locator('#voiceState')).toHaveText('Voz pro: Prueba');
+  await expect(page.locator('#voiceState')).toHaveText('Voz pro ✓');
+  await expect(page.locator('#voiceBtn')).toHaveAttribute('title', /Prueba/);
 
   await page.click('#voiceBtn');
   await expect(page.locator('#vCredits')).toContainText(/quedan 9.?900 de 10.000/);
