@@ -206,28 +206,26 @@ function voiceNames() {
 }
 function voiceLines() {
   const plan = Object.keys(ROUNDS).filter((id) => settings.rounds[id] && ROUNDS[id].ok());
-  const extra = [
-    'Dibuja {n}, de {team}.', '¡La orquesta de {team}! Tocad en el móvil, mirad la pantalla.',
-    ...TEAMS.slice(0, settings.teams).map((t) => `¡Ganan ${t.name}!`), '¡Empate!',
-  ];
-  const tpl = [...quizVoice(), ...(settings.rounds.music ? musicVoice() : []), ...(settings.rounds.sleigh ? sleighVoice() : []), ...tallyVoice(), ...extra];
-  const fixed = tpl.filter((t) => !/\{\w+\}/.test(t));
-  const words = [
-    ...(settings.rounds.music ? INSTRUMENTS.map((i) => `${i.art} ${i.name.toLowerCase()}`) : []),
-    ...(settings.rounds.sleigh ? ['pino', 'muñeco de nieve', 'regalo'] : []),
-    ...tallyWords(),
-  ];
+  const teams = TEAMS.slice(0, settings.teams);
+  const isTpl = (t) => /\{\w+\}/.test(t);
+  // de cada lista de plantillas: las frases sin huecos enteras + los trozos fijos de las que tienen huecos
+  const parts = (list) => [...list.filter((t) => !isTpl(t)), ...list.filter(isTpl).flatMap(tplFragments)];
+  const on = (id) => settings.rounds[id];
   return {
     groups: [
       ['nombres y equipos', voiceNames()],
-      ['frases fijas', [
+      ['frases del concurso', [
         '¡Atención, atención! ¡Siguiente ronda!',
         ...plan.map((id, i) => `RONDA ${i + 1}. ${ROUNDS[id].title}`),
-        ...TEAMS.slice(0, settings.teams).map((t) => `TURNO DE. ${t.name.toUpperCase()}`),
-        ...fixed,
+        ...teams.map((t) => `TURNO DE. ${t.name.toUpperCase()}`),
+        ...teams.map((t) => `¡Ganan ${t.name}!`), '¡Empate!',
       ]],
-      ['trozos de chistes con nombres', tpl.filter((t) => /\{\w+\}/.test(t)).flatMap(tplFragments)],
-      ['títulos e instrumentos', words],
+      ['chistes de preguntas y recuento', parts([...(on('quiz') ? quizVoice('quiz') : []), ...tallyVoice()])],
+      ['títulos del recuento', tallyWords()],
+      ['chistes del dibujo', on('draw') ? parts(['Dibuja {n}, de {team}.', ...quizVoice('draw')]) : []],
+      ['chistes de la orquesta', on('music') ? [...parts(['¡La orquesta de {team}! Tocad en el móvil, mirad la pantalla.', ...musicVoice()]),
+        ...INSTRUMENTS.map((i) => `${i.art} ${i.name.toLowerCase()}`)] : []],
+      ['chistes de los renos', on('sleigh') ? [...parts(['¡Nuevo récord! {team}, {t} segundos.', ...sleighVoice()]), 'pino', 'muñeco de nieve', 'regalo'] : []],
     ],
   };
 }
@@ -330,14 +328,21 @@ function initVoicePanel() {
     const sum = (l) => l.reduce((n, t) => n + t.length, 0);
     const c = await voiceCredits();
     const RESERVE = 800; // se deja algo para lo que se genera en directo (nombres nuevos, preguntas cambiadas…)
-    const budget = c && !c.error ? Math.max(0, c.left - RESERVE) : Infinity;
+    let left = c && !c.error ? c.left : null;
+    if (left === null) {
+      // la clave no deja leer los créditos (falta el permiso «User → Read»): se pregunta, para no pasarse
+      const ans = prompt('No puedo leer los créditos de la cuenta (dale a la clave el permiso «User → Read»).\n¿Cuántos créditos te quedan? (lo ves en ElevenLabs)', '10000');
+      if (ans === null) return msg('');
+      left = Number(String(ans).replace(/\D/g, '')) || 0;
+    }
+    const budget = Math.max(0, left - RESERVE);
     let todo = all;
     if (sum(all) > budget) {
       let n = 0;
       todo = all.filter((t) => (n += t.length) <= budget);
     }
     const lines = pend.filter((g) => g.todo.length).map((g) => `· ${g.name}: ${g.todo.length} (~${sum(g.todo).toLocaleString('es-ES')} car.)`).join('\n');
-    const head = c && !c.error ? `Quedan ${c.left.toLocaleString('es-ES')} créditos.\n` : '';
+    const head = `Quedan ${left.toLocaleString('es-ES')} créditos.\n`;
     const cut = todo.length < all.length ? `\n\nNo cabe todo: genero solo las ${todo.length} primeras (~${sum(todo).toLocaleString('es-ES')} car.) y dejo ${RESERVE} de reserva. Lo demás se generará en directo si hace falta o sonará con la voz del navegador.` : '';
     if (!todo.length) return msg(`No quedan créditos para precalentar (reserva de ${RESERVE} para el directo).`);
     if (!confirm(`${head}Pendiente:\n${lines}${cut}\n\n¿Generar ${todo.length} (~${sum(todo).toLocaleString('es-ES')} caracteres)?`)) return msg('');

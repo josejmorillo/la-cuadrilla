@@ -6,6 +6,7 @@
 // puntúa. Móviles → rooms/R/sleigh/<turnId>/<pid>/k<n> = { on: 0|1, ms: ms de pedo acumulados }.
 // Monta su propio HTML y CSS para no tocar screen.html más que para el checkbox.
 import { TEAMS, esc, shuffle } from './common.js';
+import { voicedTpl } from './voice.js';
 import { CFG, serverClock, makeTrack, makeSleigh, resetSleigh, assignReindeer, step, applyThrust, pushStrength, pushVec, gasTick, sleighPoints, pilotWish, pushGain, mulberry32, clamp } from './sleigh-core.js';
 import { createFartAudio, toneOf } from './sleigh-audio.js';
 import { sleighTutorial, sleighGo, crashLine, doneLine, sleighFinalLine, sleighAwards } from './jokes-sleigh.js';
@@ -965,7 +966,7 @@ export async function roundSleigh(ctx) {
     $('#slRecords').innerHTML = records.length ? `<h3>🏆 Mejores tiempos · ${level === 'hard' ? '🏔️ difícil' : 'normal'}</h3><ol>${records.slice(0, 5).map((r) => `<li class="${r.date === stamp ? 'new' : ''}" style="--c:${TEAMS[r.ti]?.color || '#fff'}">
         <b>${fmtClock(r.t, 2)} s</b><span>${esc(r.team)}</span><small>${esc(r.names.join(', '))} · 💥 ${r.crashes} · ${new Date(r.date).toLocaleDateString('es-ES')}</small>${r.date === stamp ? '<i>¡NUEVO!</i>' : ''}</li>`).join('')}</ol>` : '';
     if (records.length) gsap.from('#slRecords li', { x: 80, opacity: 0, stagger: 0.1, duration: 0.4, delay: 1 });
-    ctx.showJoke('#slSumJoke', [bestEver ? `¡Nuevo récord! ${bestEver.team}, ${fmtClock(bestEver.t, 2).replace(',', ' coma ')} segundos. ${joke}` : joke]); // los premios ya se ven en las tarjetas
+    ctx.showJoke('#slSumJoke', bestEver ? [voicedTpl('¡Nuevo récord! {team}, {t} segundos.', { team: bestEver.team, t: fmtClock(bestEver.t, 2).replace(',', ' coma ') }), joke] : [joke]); // los premios ya se ven en las tarjetas
     if (anyDone) window.confetti?.({ particleCount: 160, spread: 100, origin: { y: 0.5 } });
     await wait(16000);
   } finally {

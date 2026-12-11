@@ -202,3 +202,26 @@ test('preguntas: siempre con la voz del navegador, aunque estén en la caché', 
   expect(texts).toEqual(['Esto sí, con voz pro.']);
   expect(await page.evaluate(() => window.__spoken)).toEqual(['¿Cuántos Reyes Magos hay?']);
 });
+
+test('mezcla de voces: al cambiar de voz, lo generado con la anterior sigue sonando y no se paga otra vez', async ({ page }) => {
+  const texts = [];
+  await page.route('https://api.elevenlabs.io/**', (route) => {
+    texts.push(route.request().postDataJSON()?.text);
+    return route.fulfill({ status: 200, contentType: 'audio/mpeg', body: silentWav() });
+  });
+  await setup(page, CFG);
+  await page.goto('/index.html');
+  const r = await page.evaluate(async () => {
+    const v = await import('/js/voice.js');
+    const { speak } = await import('/js/sfx.js');
+    await speak('Frase de la voz antigua.'); // se genera con voz1
+    v.saveVoiceCfg({ voiceId: 'voz2', key: 'clave-nueva' }); // cuenta y voz nuevas
+    await speak('Frase de la voz antigua.'); // sale de la caché de voz1
+    await speak('Frase nueva.'); // se genera con voz2
+    const pend = await v.voicePending(['Frase de la voz antigua.', 'Frase nueva.', 'Otra pendiente.']);
+    return { legacy: v.voiceCfg.legacy, pend: pend.todo };
+  });
+  expect(texts).toEqual(['Frase de la voz antigua.', 'Frase nueva.']);
+  expect(r.legacy).toEqual([{ voiceId: 'voz1', stability: 0 }]);
+  expect(r.pend).toEqual(['Otra pendiente.']);
+});

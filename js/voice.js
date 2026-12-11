@@ -19,6 +19,14 @@ export const voiceCfg = { key: '', voiceId: '', voiceName: '', stability: 0.5, o
 let broken = ''; // motivo si la API ha rechazado la clave o no quedan créditos (se desactiva en esta sesión)
 
 export function saveVoiceCfg(patch) {
+  // Al cambiar de voz (o de estabilidad) se recuerda la anterior: lo que ya se generó con ella sigue sonando
+  // y no se vuelve a pagar (decisión 2026-12-11: mezclar la voz antigua con la nueva).
+  const prev = { voiceId: voiceCfg.voiceId, stability: voiceCfg.stability };
+  const next = { voiceId: patch.voiceId ?? prev.voiceId, stability: patch.stability ?? prev.stability };
+  if (prev.voiceId && (prev.voiceId !== next.voiceId || prev.stability !== next.stability)) {
+    const old = (voiceCfg.legacy || []).filter((v) => !(v.voiceId === prev.voiceId && v.stability === prev.stability));
+    voiceCfg.legacy = [prev, ...old].filter((v) => !(v.voiceId === next.voiceId && v.stability === next.stability)).slice(0, 5);
+  }
   Object.assign(voiceCfg, patch);
   localStorage.setItem(LS, JSON.stringify(voiceCfg));
   broken = '';
@@ -127,8 +135,8 @@ export function voicedTpl(tpl, vars = {}) {
 }
 
 // ---------- API + caché ----------
-async function cacheUrl(text) {
-  const data = new TextEncoder().encode(`${MODEL}|${voiceCfg.voiceId}|${voiceCfg.stability}|${text}`);
+async function cacheUrl(text, v = voiceCfg) {
+  const data = new TextEncoder().encode(`${MODEL}|${v.voiceId}|${v.stability}|${text}`);
   const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', data))].map((b) => b.toString(16).padStart(2, '0')).join('');
   return `${location.origin}/__voice/${hash}.mp3`;
 }
@@ -163,8 +171,17 @@ let spent = 0; // caracteres generados (≈ créditos) desde que se abrió la p�
 export const voiceSpent = () => spent;
 
 const inflight = new Map();
+// Busca la frase con la voz actual y, si no está, con las voces anteriores (voiceCfg.legacy).
+async function findCached(text) {
+  const cache = await caches.open(CACHE);
+  for (const v of [voiceCfg, ...(voiceCfg.legacy || [])]) {
+    const hit = await cache.match(await cacheUrl(text, v));
+    if (hit) return hit;
+  }
+  return null;
+}
 async function cachedBlob(text) {
-  const hit = await (await caches.open(CACHE)).match(await cacheUrl(text));
+  const hit = await findCached(text);
   return hit ? hit.blob() : null;
 }
 
@@ -181,8 +198,7 @@ export async function voiceCredits(key = voiceCfg.key) {
   } catch { return null; }
 }
 async function isCached(text) {
-  const cache = await caches.open(CACHE);
-  return Boolean(await cache.match(await cacheUrl(text)));
+  return Boolean(await findCached(text));
 }
 // Peticiones a ElevenLabs: máx. 2 a la vez (límite del plan gratuito). Lo que tiene que sonar ya (live)
 // pasa por delante de la precarga en segundo plano.
@@ -206,7 +222,7 @@ async function limited(text, live) {
 async function getAudio(text, live = true) {
   const url = await cacheUrl(text);
   const cache = await caches.open(CACHE);
-  const hit = await cache.match(url);
+  const hit = await findCached(text);
   if (hit) return hit.blob();
   if (!inflight.has(url)) {
     inflight.set(url, limited(text, live)

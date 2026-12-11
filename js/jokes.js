@@ -191,7 +191,13 @@ export function scoresJoke(teams) {
 }
 
 // Todas las plantillas (para precalentar la voz pro).
-export const voiceTemplates = () => Object.values(T).flat();
+// Plantillas que se DICEN (para precalentar la voz pro), por ronda. evWord/evFail solo salen escritas
+// (avisos del dibujo) y rank* no se usan: no se precalientan.
+const SPOKEN = {
+  quiz: ['fastest', 'slowestOk', 'fastWrong', 'noAnswer', 'allWrong', 'allRight', 'teamFirst', 'teamLast', 'finalLoser'],
+  draw: ['turnAll', 'turnSome', 'turnNone', 'turnPass', 'turnFast', 'turnSpam'],
+};
+export const voiceTemplates = (part = 'quiz') => SPOKEN[part].flatMap((k) => T[k]);
 
 export const loserJoke = (teamName) => pick('finalLoser', { team: teamName });
 
