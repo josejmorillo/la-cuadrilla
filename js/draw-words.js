@@ -19,6 +19,13 @@ export const DRAW_PHRASES = [
   'Copa de cava rota', 'Abuela ganando lotería', 'Niño tocando zambomba', 'Fantasma comiendo turrón',
   'Mazapán haciendo yoga', 'Pavo tomando el sol', 'Dinosaurio con gorro navideño', 'Robot repartiendo regalos',
   'Burro tirando trineo', 'Elfo enfadado gritando', 'Chimenea echando humo',
+  'Discusión política en la cena', 'Mantel manchado de vino', 'Horno quemando el pavo', 'Abuelo recibiendo calcetines',
+  'Turrón rompiendo dientes', 'Tarjeta de crédito llorando', 'Cartera vacía en enero', 'Décimo de lotería arrugado',
+  'Jersey navideño horrible', 'Dieta empieza en enero', 'Gimnasio vacío en diciembre', 'Papá Noel en paro',
+  'Papá Noel con ciática', 'Reno pidiendo vacaciones', 'Reyes Magos perdidos', 'Pastor del belén en paro',
+  'Caganer en primera fila', 'Papá Noel atascado', 'Papá Noel en chanclas', 'Reno con barriga cervecera',
+  'Árbol de Navidad ardiendo', 'Muñeco de nieve en la playa', 'Elfo dormido en el váter', 'Camello mal aparcado',
+  'Ladrillo envuelto para regalo', 'Botón del pantalón saltando',
 ];
 
 // minúsculas, sin tildes ni signos ("Papá" → "papa", "muñeco" → "muneco")
