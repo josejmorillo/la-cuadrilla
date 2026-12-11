@@ -53,10 +53,9 @@ export function ttsText(text) {
 //  · números (tiempos, puntos, %) → voz del navegador (cada cifra sería un audio nuevo).
 // Si una frase completa ya estaba en la caché (generada entera antes), se usa esa.
 const plans = new Map(); // frase limpia → [{ k: 'el' | 'web', text }]
-// Frases que solo suenan con la voz pro si ya están en la caché (precalentadas); si no, voz del navegador.
-// Para las preguntas: no gastan créditos en directo (los chistes tienen prioridad).
-const noLive = new Set();
-export const cachedOnlyVoice = (texts) => { for (const t of [].concat(texts)) if (t) noLive.add(stripTags(t)); };
+// Frases que siempre dice la voz del navegador (las preguntas: así los créditos son para los chistes).
+const webOnly = new Set();
+export const browserVoiceFor = (texts) => { for (const t of [].concat(texts)) if (t) webOnly.add(stripTags(t)); };
 export const voicePlan = (text) => plans.get(stripTags(text)); // para depurar: cómo se dirá una frase
 const LETTER = /\p{L}/u;
 const EMOJI = /[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu;
@@ -329,7 +328,7 @@ async function run(parts, fallback, my) {
     const fromCache = (t) => (cachedOnly ? cachedBlob(t).catch(() => null) : Promise.resolve(null));
     for (const p of list) {
       if (my !== token) return;
-      const blob = await fromCache(ttsText(p));
+      const blob = webOnly.has(stripTags(p)) ? null : await fromCache(ttsText(p));
       if (my !== token) return;
       if (blob && (await play(blob, my))) continue;
       if (plans.has(stripTags(p)) && cachedOnly) { await runPlan(plans.get(stripTags(p)), fromCache, fallback, my); continue; }
@@ -341,7 +340,7 @@ async function run(parts, fallback, my) {
   // (salvo que la frase entera ya estuviera en la caché).
   const live = (t) => Promise.race([getAudio(t).catch((e) => { console.warn('[voz]', e.message); return null; }), sleep(TIMEOUT).then(() => null)]);
   const jobs = list.map(async (p) => {
-    if (noLive.has(stripTags(p))) return cachedBlob(ttsText(p)).catch(() => null);
+    if (webOnly.has(stripTags(p))) return null;
     const plan = plans.get(stripTags(p));
     if (!plan) return getAudio(ttsText(p)).catch((e) => { console.warn('[voz]', e.message); return null; });
     const whole = await cachedBlob(ttsText(p)).catch(() => null);
@@ -352,6 +351,7 @@ async function run(parts, fallback, my) {
     let blob = await Promise.race([jobs[i], sleep(TIMEOUT).then(() => null)]);
     if (my !== token) return;
     if (blob?.plan) { await runPlan(blob.plan, live, fallback, my); continue; }
+    if (webOnly.has(stripTags(list[i]))) { await fallback(stripTags(list[i])); continue; }
     if (my !== token) return;
     if (blob && (await play(blob, my))) continue;
     if (my !== token) return;

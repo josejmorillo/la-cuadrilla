@@ -7,7 +7,7 @@ import { PTS, sign, pop, maybeJoke, clearPops, runTally, runFinal, tallyVoice, t
 import { revealJokes, scoresJoke, loserJoke, voiceTemplates as quizVoice } from './jokes.js';
 import { voiceTemplates as musicVoice } from './jokes-music.js';
 import { voiceTemplates as sleighVoice } from './jokes-sleigh.js';
-import { voiceCfg, saveVoiceCfg, premiumReady, voiceProblem, listVoices, voicePending, prewarm, clearVoiceCache, voiceIdle, stopVoice, preload, voiceCredits, cachedOnlyVoice, tplFragments, slotText, voiceSpent } from './voice.js';
+import { voiceCfg, saveVoiceCfg, premiumReady, voiceProblem, listVoices, voicePending, prewarm, clearVoiceCache, voiceIdle, stopVoice, preload, voiceCredits, browserVoiceFor, tplFragments, slotText, voiceSpent } from './voice.js';
 import { roundDraw } from './round-draw.js';
 import { INSTRUMENTS } from './music-core.js';
 import { isValidPhrase } from './draw-words.js';
@@ -181,7 +181,7 @@ function validQuestions(data) {
 function refreshQuestions() {
   const seen = new Set();
   const pool = [...bank, ...extra].filter((q) => !seen.has(q.q) && seen.add(q.q));
-  questions = FAST < 1 ? pool : pinnedQuestions(pool) || pickQuestions(pool, settings.quizCount);
+  questions = FAST < 1 ? pool : pickQuestions(pool, settings.quizCount);
   qSource = extraName || 'banco';
   const nPers = pool.filter((q) => q.about).length;
   $('#qInfo').textContent = `${questions.length} por partida · ${pool.length - nPers} del banco`
@@ -189,23 +189,12 @@ function refreshQuestions() {
   renderTeams();
 }
 
-// Tanda reservada: al precalentar la voz se guarda la tanda elegida para que, al recargar (p. ej. al día
-// siguiente), salga la misma y su voz ya esté generada. Se libera al jugar la ronda de preguntas.
-const PIN = 'lc.quizPinned';
-function pinnedQuestions(pool) {
-  let pin;
-  try { pin = JSON.parse(localStorage.getItem(PIN)); } catch { return null; }
-  if (!pin || pin.length !== settings.quizCount) return null;
-  const list = pin.map((t) => pool.find((q) => q.q === t));
-  return list.every(Boolean) ? list : null;
-}
-
 // ---------- Voz pro (ElevenLabs) ----------
 // Frases conocidas antes de jugar: se generan con "Precalentar" para que suenen sin espera ni internet.
 // Las plantillas con huecos ({n}, {team}, {ms}…) no se generan enteras (cada nombre o cifra sería otra frase
 // y otro gasto): se generan sus trozos fijos y, aparte, los nombres de jugadores y equipos; las cifras las
 // dice la voz del navegador (ver voicedTpl en voice.js). Orden = prioridad (si no hay créditos para todo,
-// se genera lo de arriba). Las preguntas, al final: sin precalentar suenan con la voz del navegador.
+// se genera lo de arriba). Las preguntas no: van con la voz del navegador.
 const lowerTeam = (name) => name.replace(/^Los /, 'los ').replace(/^Las /, 'las ');
 function voiceNames() {
   const teams = TEAMS.slice(0, settings.teams).map((t) => t.name);
@@ -239,7 +228,6 @@ function voiceLines() {
       ]],
       ['trozos de chistes con nombres', tpl.filter((t) => /\{\w+\}/.test(t)).flatMap(tplFragments)],
       ['títulos e instrumentos', words],
-      ['preguntas de esta partida (si sobran créditos; si no, voz del navegador)', settings.rounds.quiz ? questions.map((q) => q.q) : []],
     ],
   };
 }
@@ -328,7 +316,6 @@ function initVoicePanel() {
     msg('Calculando…');
     // Pide al navegador que no borre la caché de voz aunque falte espacio (se genera la víspera y se usa al día siguiente)
     navigator.storage?.persist?.().catch(() => {});
-    if (settings.rounds.quiz && FAST === 1) localStorage.setItem(PIN, JSON.stringify(questions.map((q) => q.q)));
     // Lo ya generado (con esta clave o con cualquier otra cuenta, misma voz) está en la caché y no se repite.
     const { groups } = voiceLines();
     const pend = [];
@@ -514,9 +501,8 @@ async function startGame(only = null) {
   pstats = {};
   ledger = [];
   if (settings.voice) preload(voiceNames()); // nombres de los que juegan: pocos caracteres y se reutilizan en todos los chistes
-  // Preguntas: voz pro solo si se precalentaron (si no, la del navegador); no se generan en directo para no
-  // gastar los créditos que necesitan los chistes.
-  if (settings.rounds.quiz && ids.includes('quiz')) cachedOnlyVoice(questions.map((q) => q.q));
+  // Preguntas: siempre con la voz del navegador (decisión 2026-12-11: los créditos de ElevenLabs, para los chistes).
+  if (settings.rounds.quiz && ids.includes('quiz')) browserVoiceFor(questions.map((q) => q.q));
   await Promise.all(['answers', 'draw', 'drawCtl', 'guess', 'music', 'sleigh', 'sleighLive'].map((k) => net.remove(`${base}/${k}`)));
 
   for (let r = 0; r < plan.length && running; r++) {
@@ -562,7 +548,7 @@ async function pauseForSpace(next) {
 }
 
 async function roundQuiz() {
-  if (FAST === 1) { markPlayed(questions); localStorage.removeItem(PIN); }
+  if (FAST === 1) markPlayed(questions);
   for (let i = 0; i < questions.length && running && !skipRound; i++) {
     await playQuestion(i);
     if (!running || skipRound) return;

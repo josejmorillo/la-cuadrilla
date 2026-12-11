@@ -184,7 +184,7 @@ test('precalentar: desglose por prioridad y tope según los créditos que quedan
   expect(texts).toContain('Los Turrones'); // los nombres de equipo van antes que los trozos de chistes
 });
 
-test('preguntas: sin precalentar, voz del navegador (no gastan créditos en directo)', async ({ page }) => {
+test('preguntas: siempre con la voz del navegador, aunque estén en la caché', async ({ page }) => {
   const texts = [];
   await page.route('https://api.elevenlabs.io/**', (route) => {
     texts.push(route.request().postDataJSON()?.text);
@@ -195,12 +195,10 @@ test('preguntas: sin precalentar, voz del navegador (no gastan créditos en dire
   await page.evaluate(async () => {
     const v = await import('/js/voice.js');
     const { speak } = await import('/js/sfx.js');
-    v.cachedOnlyVoice(['¿Cuántos Reyes Magos hay?', '¿De qué color es el traje de Papá Noel?']);
-    v.preload(['¿De qué color es el traje de Papá Noel?']); // esta sí se precalentó
-    await new Promise((r) => setTimeout(r, 600));
+    v.browserVoiceFor(['¿Cuántos Reyes Magos hay?']);
     await speak('¿Cuántos Reyes Magos hay?');
-    await speak('¿De qué color es el traje de Papá Noel?');
+    await speak('Esto sí, con voz pro.');
   });
-  expect(texts).toEqual(['¿De qué color es el traje de Papá Noel?']);
+  expect(texts).toEqual(['Esto sí, con voz pro.']);
   expect(await page.evaluate(() => window.__spoken)).toEqual(['¿Cuántos Reyes Magos hay?']);
 });
