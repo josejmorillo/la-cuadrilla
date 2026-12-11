@@ -189,6 +189,7 @@ export async function runTally(ctx, round, roundNo) {
   const rows = Object.entries(round.players).map(([pid, r]) => ({ pid, ...r })).filter((r) => r.t < teams.length);
   const perTeam = teams.map((_, ti) => rows.filter((r) => r.t === ti).sort((a, b) => a.pts - b.pts)); // el mejor, arriba del todo
   const tags = Object.assign({}, ...perTeam.map((l) => roundTags(round.id, [...l].reverse()))); // títulos dentro de cada equipo
+  round.tags = tags; // el gran final repite los mismos
   const totals = perTeam.map((l) => l.reduce((a, r) => a + r.pts, 0));
   const pubRows = rows.map((r) => ({ pid: r.pid, n: r.n, t: r.t, pts: r.pts, tag: tags[r.pid] }));
   const base = { phase: 'tally', title: round.title, rows: pubRows };
@@ -327,7 +328,8 @@ export async function runFinal(ctx, ledger) {
   const lines = ledger.map((round) => {
     const rows = Object.entries(round.players).map(([pid, r]) => ({ pid, ...r })).filter((r) => r.t < teams.length).sort((a, b) => b.pts - a.pts);
     if (!rows.length) return null;
-    const tags = roundTags(round.id, rows);
+    // Los títulos que ya se vieron en el recuento de la ronda (si no, salían otros al azar: "Rayo veloz" → "Dedo de oro")
+    const tags = { ...roundTags(round.id, rows), ...(round.tags || {}) };
     const best = rows[0];
     const worst = rows.length > 1 && rows[rows.length - 1].pts < best.pts ? rows[rows.length - 1] : null;
     return { round, best, worst, bestTag: tags[best.pid], worstTag: worst ? tags[worst.pid] : '' };
@@ -369,8 +371,12 @@ export async function runFinal(ctx, ledger) {
   const cols = [...document.querySelectorAll('.f-stack .t-col')];
   const segs = cols.map((col) => {
     col.querySelector('.num').textContent = '0';
+    // Sin la animación de addSeg (1,2 s hacia 0 %): seguía viva al acabar la de cada ronda (0,9 s) y dejaba
+    // la barra a cero. Ocultas hasta que tengan altura (la negativa vacía enseñaba su borde rojo).
     const pos = addSeg(col, 0, '', maxes);
-    const neg = addSeg(col, -0.0001, '', maxes);
+    const neg = addSeg(col, -1, '', maxes);
+    gsap.killTweensOf([pos, neg]);
+    gsap.set([pos, neg], { height: '0%', autoAlpha: 0 });
     col.querySelector('.name').insertAdjacentHTML('afterend', '<div class="f-chips"></div>');
     return { pos, neg };
   });
@@ -380,8 +386,8 @@ export async function runFinal(ctx, ledger) {
     cols.forEach((col, ti) => {
       const v = perRound[r][ti];
       const now = running[ti][r];
-      gsap.to(segs[ti].pos, { height: now > 0 ? pctOf(now) : '0%', duration: 0.9, ease: 'power2.out' });
-      gsap.to(segs[ti].neg, { height: now < 0 ? pctOf(now) : '0%', duration: 0.9, ease: 'power2.out' });
+      gsap.to(segs[ti].pos, { height: now > 0 ? pctOf(now) : '0%', autoAlpha: now > 0 ? 1 : 0, duration: 0.9, ease: 'power2.out', overwrite: true });
+      gsap.to(segs[ti].neg, { height: now < 0 ? pctOf(now) : '0%', autoAlpha: now < 0 ? 1 : 0, duration: 0.9, ease: 'power2.out', overwrite: true });
       const chip = document.createElement('span');
       chip.className = `f-chip ${v < 0 ? 'neg' : ''}`;
       chip.textContent = `${ROUND_ICON[ledger[r].id] || ''} ${sign(v)}`;
