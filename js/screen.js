@@ -581,6 +581,8 @@ const tallyCtx = {
   $, show, publish, sleep, sfx, settings, FAST, get scores() { return scores; }, avatar: (pid) => avatar(pid),
   speak: (t) => speak(t, settings.voice), // → promesa (se cumple al acabar de hablar)
   waitSpace: (what) => waitSpace(what),
+  setSkip: (fn) => { skipFn = fn; }, // Espacio mientras habla → "Vale, me callo" (tally.js)
+  stop: () => stopVoice(),
 };
 // Pausa del recuento hasta que el presentador pulse Espacio (en los tests sigue solo).
 async function waitSpace(what = 'seguir') {
