@@ -12,7 +12,18 @@
     { "about": "Helen", "q": "¿Cómo se llama la pareja de Helen?", "options": ["Iris", "Pupila", "Miriam", "Sara"], "correct": 0 },
     { "about": "Inma", "q": "¿Qué alimento odia Inma en crudo?", "options": ["Cebolla", "Atún", "Roquefort", "Cilantro"], "correct": 0 },
     { "about": "Lora", "q": "¿En qué año se casó Lora?", "options": ["2020", "2021", "2019", "2023"], "correct": 0 },
-    { "about": ["Javi", "Inma"], "q": "¿Cuántos años llevan casados Javi e Inma?", "options": ["10", "5", "12", "30"], "correct": 0 }
+    { "about": ["Javi", "Inma"], "q": "¿Cuántos años llevan casados Javi e Inma?", "options": ["10", "5", "12", "30"], "correct": 0 },
+    { "about": "Paula", "q": "¿Cuál fue el primer coche de Paula?", "options": ["Citroën AX", "Ford Focus", "Opel Corsa", "Volkswagen Golf"], "correct": 0 },
+    { "about": ["Oscar", "Jose"], "q": "¿Cómo se llamaba el grupo de guitarras de Óscar y Jose?", "options": ["Guitarras del Aljarafe", "Cuerdas del Aljarafe", "Nirvana", "Los Trastes del Aljarafe"], "correct": 0 },
+    { "about": "Inma", "q": "¿Cuál fue el primer trabajo de Inma?", "options": ["Azafata en un stand de quesos frescos", "Azafata en un stand de jamón ibérico", "Camarera en un chiringuito de playa", "Dependienta en una tienda de chuches"], "correct": 0 },
+    { "about": "Inma", "q": "¿Qué quería ser Inma de pequeña?", "options": ["Veterinaria", "Therian", "Astronauta", "Cantante"], "correct": 0 },
+    { "about": "Inma", "q": "¿Por qué suspendió Inma su primer práctico de conducir?", "options": ["Por meterse en contramano", "Por montarse en un bordillo", "Por saltarse un stop", "Por pillar a una vieja"], "correct": 0 },
+    { "about": "Laura", "q": "¿Qué hace Laura con los cereales antes de comérselos?", "options": ["Los pisa para migarlos", "Los tuesta en la sartén", "Los cuenta uno a uno", "Los deja una noche en la leche"], "correct": 0 },
+    { "about": "Marta", "q": "¿Qué manía tiene Marta?", "options": ["Dormir en el lado de la cama contrario a la puerta", "Dormir siempre con calcetines", "Dejar el armario abierto por la noche", "Comprobar tres veces que ha cerrado la puerta"], "correct": 0 },
+    { "about": "Marta", "q": "¿Cómo se llamaba el primer perro que tuvo Marta?", "options": ["Nunca ha tenido perro", "Leo", "Óscar", "Toby"], "correct": 0 },
+    { "about": "Javi", "q": "¿Dónde fue el primer trabajo de Javi?", "options": ["Azafato en un museo", "Telepizza", "Canal 47", "Repartidor de propaganda en buzones"], "correct": 0 },
+    { "about": "Oscar", "q": "¿Cuál de estos es un secreto de Óscar?", "options": ["Come chuches a escondidas", "Hizo el casting de MasterChef pero no le cogieron", "Se come un ajo crudo todas las mañanas", "Ve telenovelas turcas a escondidas"], "correct": 0 },
+    { "about": "Oscar", "q": "¿Qué hizo Óscar para cortar con una chavala?", "options": ["Viajar en coche hasta Valladolid", "Mandarle una carta por correo certificado", "Dejarle un mensaje en el contestador", "Pedirle a un amigo que se lo dijera"], "correct": 0 }
   ],
   "frases": []
 }
