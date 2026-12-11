@@ -39,8 +39,92 @@ export function voiced(s) {
 // Texto final que se manda a la API: repone las etiquetas de las frases conocidas.
 export function ttsText(text) {
   let out = String(text).trim();
-  for (const [clean, tag] of tagged) if (out.includes(clean)) out = out.replace(clean, tag);
+  if (tagged.has(out)) return tagged.get(out);
+  // frases unidas: solo se reponen las conocidas largas (un trozo corto como «Ni» se colaría en cualquier frase)
+  for (const [clean, tag] of tagged) if (clean.length >= 25 && out.includes(clean)) out = out.replace(clean, tag);
   return out;
+}
+
+// ---------- frases con partes variables (nombres, tiempos, puntos) ----------
+// Una frase entera con un nombre o un número es distinta en cada partida: generarla con ElevenLabs gasta
+// créditos cada vez y casi nunca se reaprovecha. Por eso las plantillas se trocean por sus huecos:
+//  · los trozos fijos ("ha contestado en", "Ni había terminado de leer…") → ElevenLabs, en caché para siempre;
+//  · nombres, equipos y palabras sueltas → ElevenLabs también, pero cada uno se genera una vez y se reutiliza;
+//  · números (tiempos, puntos, %) → voz del navegador (cada cifra sería un audio nuevo).
+// Si una frase completa ya estaba en la caché (generada entera antes), se usa esa.
+const plans = new Map(); // frase limpia → [{ k: 'el' | 'web', text }]
+// Frases que solo suenan con la voz pro si ya están en la caché (precalentadas); si no, voz del navegador.
+// Para las preguntas: no gastan créditos en directo (los chistes tienen prioridad).
+const noLive = new Set();
+export const cachedOnlyVoice = (texts) => { for (const t of [].concat(texts)) if (t) noLive.add(stripTags(t)); };
+export const voicePlan = (text) => plans.get(stripTags(text)); // para depurar: cómo se dirá una frase
+const LETTER = /\p{L}/u;
+const EMOJI = /[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu;
+const isNum = (v) => /\d/.test(v) || /^(menos de )?un segundo$|^(menos )?un punto$/.test(v);
+// Trozo fijo listo para ElevenLabs: sin signos colgando al principio ni aperturas sueltas al final.
+const fixFrag = (f) => f.replace(/^[\s,.;:!?…»)—-]+/, '').replace(/[\s¿¡«(—-]+$/, '').trim();
+const words = (f) => stripTags(f).split(/\s+/).filter((w) => LETTER.test(w)).length;
+
+// Trozos fijos de una plantilla (para precalentar). Los que van pegados a un número (≤ 2 palabras) se dicen
+// con la voz del navegador junto al número, igual que en split().
+export function tplFragments(tpl) {
+  return split(tpl, null).filter((s) => s.k === 'el' && !s.slot).map((s) => s.text);
+}
+// Valores que irán por ElevenLabs aunque cambien (nombres, equipos…): se precalientan aparte.
+export const slotText = (v) => String(v ?? '').replace(EMOJI, '').replace(/\s{2,}/g, ' ').trim();
+
+function split(tpl, vars) {
+  const raw = String(tpl).split(/\{(\w+)\}/);
+  const segs = [];
+  raw.forEach((piece, i) => {
+    if (i % 2 === 0) {
+      // "{pct}%": el % va con la cifra
+      const prev = segs[segs.length - 1];
+      if (prev?.slot && /^\s*%/.test(piece)) { prev.text += '%'; piece = piece.replace(/^\s*%/, ''); }
+      const text = fixFrag(piece);
+      if (LETTER.test(stripTags(text))) segs.push({ k: 'el', text });
+    } else {
+      // sin vars (precalentar): no se sabe el valor; se marca como hueco de nombre salvo los numéricos conocidos
+      const v = vars ? slotText(vars[piece]) : '';
+      const num = vars ? isNum(v) : /^(ms|s|time|pts|pct|taps|notes|k|p|f)$/.test(piece);
+      if (vars && !LETTER.test(v) && !/\d/.test(v)) return;
+      segs.push({ k: num ? 'web' : 'el', slot: true, text: v, raw: piece });
+    }
+  });
+  // un trozo fijo corto junto a un número viaja con él (voz del navegador): "en 3 segundos", "85 %"
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i];
+    if (s.slot || s.k !== 'el' || words(s.text) > 2) continue;
+    if (segs[i - 1]?.k === 'web' || segs[i + 1]?.k === 'web') s.k = 'web';
+  }
+  // una palabra suelta entre huecos ("con", "Ay") daría un audio de una palabra (v3 lo dice raro): se pega
+  // al hueco siguiente (o al anterior) y se genera junto a él: "con la zambomba", "Ay, los turrones"
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i];
+    if (s.slot || s.k !== 'el' || words(s.text) > 1) continue;
+    const next = segs[i + 1]?.slot && segs[i + 1].k === 'el' ? segs[i + 1] : null;
+    const prev = !next && segs[i - 1]?.slot && segs[i - 1].k === 'el' ? segs[i - 1] : null;
+    if (next) next.text = `${stripTags(s.text)} ${next.text}`.trim();
+    else if (prev) prev.text = `${prev.text} ${stripTags(s.text)}`.trim();
+    else continue;
+    segs.splice(i--, 1);
+  }
+  // los trozos seguidos con la voz del navegador se dicen de una vez (sin cortes)
+  const out = [];
+  for (const s of segs) {
+    const prev = out[out.length - 1];
+    if (prev && prev.k === 'web' && s.k === 'web') prev.text = `${prev.text} ${stripTags(s.text)}`.trim();
+    else out.push({ ...s, text: s.k === 'web' ? stripTags(s.text) : s.text });
+  }
+  return out;
+}
+
+// Rellena una plantilla y recuerda cómo decirla por trozos. Devuelve la frase limpia (para pantalla y voz).
+export function voicedTpl(tpl, vars = {}) {
+  const full = String(tpl).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '');
+  const clean = voiced(full);
+  if (/\{\w+\}/.test(tpl)) plans.set(clean, split(tpl, vars).filter((s) => s.text));
+  return clean;
 }
 
 // ---------- API + caché ----------
@@ -73,8 +157,11 @@ async function synth(text, retry = 2) {
     }
     throw new Error(`ElevenLabs ${r.status}: ${msg.slice(0, 200)}`);
   }
+  spent += text.length;
   return r.blob();
 }
+let spent = 0; // caracteres generados (≈ créditos) desde que se abrió la página
+export const voiceSpent = () => spent;
 
 const inflight = new Map();
 async function cachedBlob(text) {
@@ -175,6 +262,51 @@ function play(blob, my) {
   });
 }
 
+// Trozos de una frase: se recorta el silencio de los extremos de cada audio para que, al encadenarlos,
+// no se note el corte. Si WebAudio falla, se reproduce tal cual.
+let actx = null;
+async function playTrim(blob, my) {
+  try {
+    actx = actx || new AudioContext();
+    if (actx.state === 'suspended') await actx.resume();
+    const buf = await actx.decodeAudioData(await blob.arrayBuffer());
+    if (my !== token) return true;
+    const d = buf.getChannelData(0);
+    const thr = 0.012;
+    let a = 0;
+    let b = d.length - 1;
+    while (a < b && Math.abs(d[a]) < thr) a++;
+    while (b > a && Math.abs(d[b]) < thr) b--;
+    const pad = Math.round(buf.sampleRate * 0.05);
+    const t0 = Math.max(0, a - pad) / buf.sampleRate;
+    const t1 = Math.min(d.length, b + pad) / buf.sampleRate;
+    return await new Promise((resolve) => {
+      const src = actx.createBufferSource();
+      src.buffer = buf;
+      src.connect(actx.destination);
+      const stop = () => { try { src.stop(); } catch { /* ya parado */ } resolve(true); };
+      const prevStop = onStop;
+      onStop = () => { stop(); prevStop(); };
+      src.onended = () => { onStop = prevStop; resolve(true); };
+      src.start(0, t0, Math.max(0.05, t1 - t0));
+    });
+  } catch { return play(blob, my); }
+}
+
+// Dice una frase troceada: los trozos de ElevenLabs se piden todos a la vez y se reproducen en orden;
+// los números, con la voz del navegador. getBlob(text) → Blob o null (null → voz del navegador).
+async function runPlan(plan, getBlob, fallback, my) {
+  const jobs = plan.map((s) => (s.k === 'el' ? getBlob(s.text) : null)); // s.text ya lleva sus etiquetas
+  for (let i = 0; i < plan.length; i++) {
+    if (my !== token) return;
+    const blob = jobs[i] ? await jobs[i] : null;
+    if (my !== token) return;
+    if (blob && (await playTrim(blob, my))) continue;
+    if (my !== token) return;
+    await fallback(stripTags(plan[i].text));
+  }
+}
+
 // Promesa que se resuelve cuando el presentador termina (o se le corta). Las pausas del juego la esperan.
 let idle = Promise.resolve();
 export const voiceIdle = () => idle;
@@ -194,20 +326,32 @@ async function run(parts, fallback, my) {
     // Sin créditos (o clave rechazada): lo que ya está en la caché sigue sonando con la voz pro (no gasta);
     // solo lo nuevo va con la voz del navegador.
     const cachedOnly = broken && voiceCfg.on && voiceCfg.key && voiceCfg.voiceId && window.caches && window.crypto?.subtle;
+    const fromCache = (t) => (cachedOnly ? cachedBlob(t).catch(() => null) : Promise.resolve(null));
     for (const p of list) {
       if (my !== token) return;
-      const blob = cachedOnly ? await cachedBlob(ttsText(p)).catch(() => null) : null;
+      const blob = await fromCache(ttsText(p));
       if (my !== token) return;
       if (blob && (await play(blob, my))) continue;
+      if (plans.has(stripTags(p)) && cachedOnly) { await runPlan(plans.get(stripTags(p)), fromCache, fallback, my); continue; }
       await fallback(stripTags(p));
     }
     return;
   }
-  // se piden todas a la vez; se reproducen en orden
-  const jobs = list.map((p) => getAudio(ttsText(p)).catch((e) => { console.warn('[voz]', e.message); return null; }));
+  // se piden todas a la vez; se reproducen en orden. Las frases con partes variables, por trozos
+  // (salvo que la frase entera ya estuviera en la caché).
+  const live = (t) => Promise.race([getAudio(t).catch((e) => { console.warn('[voz]', e.message); return null; }), sleep(TIMEOUT).then(() => null)]);
+  const jobs = list.map(async (p) => {
+    if (noLive.has(stripTags(p))) return cachedBlob(ttsText(p)).catch(() => null);
+    const plan = plans.get(stripTags(p));
+    if (!plan) return getAudio(ttsText(p)).catch((e) => { console.warn('[voz]', e.message); return null; });
+    const whole = await cachedBlob(ttsText(p)).catch(() => null);
+    return whole || { plan };
+  });
   for (let i = 0; i < list.length; i++) {
     if (my !== token) return;
-    const blob = await Promise.race([jobs[i], sleep(TIMEOUT).then(() => null)]);
+    let blob = await Promise.race([jobs[i], sleep(TIMEOUT).then(() => null)]);
+    if (my !== token) return;
+    if (blob?.plan) { await runPlan(blob.plan, live, fallback, my); continue; }
     if (my !== token) return;
     if (blob && (await play(blob, my))) continue;
     if (my !== token) return;

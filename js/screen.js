@@ -3,12 +3,13 @@ import { createNet, NET_MODE } from './net.js';
 import { qrcode } from '../vendor/qrcode.mjs';
 import { sfx, unlockAudio, speak } from './sfx.js';
 import { TEAMS, OPTIONS, shuffle, roomCode, fmtMs, esc, norm } from './common.js';
-import { PTS, sign, pop, maybeJoke, clearPops, runTally, runFinal } from './tally.js';
+import { PTS, sign, pop, maybeJoke, clearPops, runTally, runFinal, tallyVoice, tallyWords } from './tally.js';
 import { revealJokes, scoresJoke, loserJoke, voiceTemplates as quizVoice } from './jokes.js';
 import { voiceTemplates as musicVoice } from './jokes-music.js';
 import { voiceTemplates as sleighVoice } from './jokes-sleigh.js';
-import { voiceCfg, saveVoiceCfg, premiumReady, voiceProblem, listVoices, voicePending, prewarm, clearVoiceCache, voiceIdle, stopVoice, preload, voiceCredits } from './voice.js';
+import { voiceCfg, saveVoiceCfg, premiumReady, voiceProblem, listVoices, voicePending, prewarm, clearVoiceCache, voiceIdle, stopVoice, preload, voiceCredits, cachedOnlyVoice, tplFragments, slotText, voiceSpent } from './voice.js';
 import { roundDraw } from './round-draw.js';
+import { INSTRUMENTS } from './music-core.js';
 import { isValidPhrase } from './draw-words.js';
 import { roundMusic } from './round-music.js';
 import { roundSleigh } from './round-sleigh.js';
@@ -33,6 +34,7 @@ let questions = []; // las de la PRÓXIMA partida (elegidas en el lobby para pod
 let bank = [];      // banco genérico: data/preguntas.json (en tests, data/ejemplo.json)
 let extra = [];     // fichero cargado (privado/): personales con "about" y/o genéricas extra
 let extraName = '';
+let groupNames = []; // nombres del grupo (para precalentar la voz pro)
 let qSource = '';
 let scores = [0, 0, 0];
 let pstats = {}; // por jugador (preguntas): { n, t, pts, ok, q } → "ranking de inútiles" del marcador
@@ -126,6 +128,16 @@ function renderQr() {
   $('#netBadge').classList.toggle('warn', NET_MODE === 'local');
 }
 
+// Fotos de los jugadores (photo-pad.js): rooms/R/photos/<pid> = data URL. Sin foto: la inicial en un círculo.
+let photos = {};
+function avatar(pid, cls = '') {
+  const p = players[pid];
+  const c = TEAMS[p?.team]?.color || '#888';
+  if (photos[pid]) return `<img class="ava ${cls}" style="--c:${c}" src="${photos[pid]}" alt="">`;
+  const n = (p?.name || '?').trim();
+  return `<span class="ava none ${cls}" style="--c:${c}">${esc(p?.bot ? '🤖' : n.slice(0, 1).toUpperCase())}</span>`;
+}
+
 const rendered = new Set();
 function renderTeams() {
   const cols = $('#teamCols');
@@ -135,7 +147,7 @@ function renderTeams() {
     const size = list.length > 6 ? 'many lots' : list.length > 3 ? 'many' : '';
     return `<div class="team-col ${size}" style="--c:${t.color}">
       <h3><span>${t.emoji}</span>${esc(t.name)}</h3>
-      <ul>${list.map(([id, p]) => `<li data-id="${id}" title="Clic para expulsar">${p.bot ? '🤖 ' : ''}${esc(p.name)}</li>`).join('') || '<li class="empty">esperando…</li>'}</ul>
+      <ul>${list.map(([id, p]) => `<li data-id="${id}" title="Clic para expulsar">${avatar(id)}${esc(p.name)}</li>`).join('') || '<li class="empty">esperando…</li>'}</ul>
     </div>`;
   }).join('');
   cols.querySelectorAll('li[data-id]').forEach((li) => {
@@ -169,7 +181,7 @@ function validQuestions(data) {
 function refreshQuestions() {
   const seen = new Set();
   const pool = [...bank, ...extra].filter((q) => !seen.has(q.q) && seen.add(q.q));
-  questions = FAST < 1 ? pool : pickQuestions(pool, settings.quizCount);
+  questions = FAST < 1 ? pool : pinnedQuestions(pool) || pickQuestions(pool, settings.quizCount);
   qSource = extraName || 'banco';
   const nPers = pool.filter((q) => q.about).length;
   $('#qInfo').textContent = `${questions.length} por partida · ${pool.length - nPers} del banco`
@@ -177,25 +189,59 @@ function refreshQuestions() {
   renderTeams();
 }
 
+// Tanda reservada: al precalentar la voz se guarda la tanda elegida para que, al recargar (p. ej. al día
+// siguiente), salga la misma y su voz ya esté generada. Se libera al jugar la ronda de preguntas.
+const PIN = 'lc.quizPinned';
+function pinnedQuestions(pool) {
+  let pin;
+  try { pin = JSON.parse(localStorage.getItem(PIN)); } catch { return null; }
+  if (!pin || pin.length !== settings.quizCount) return null;
+  const list = pin.map((t) => pool.find((q) => q.q === t));
+  return list.every(Boolean) ? list : null;
+}
+
 // ---------- Voz pro (ElevenLabs) ----------
 // Frases conocidas antes de jugar: se generan con "Precalentar" para que suenen sin espera ni internet.
-// Las plantillas con {team} se expanden con los nombres de equipo; las que llevan nombres/tiempos se generan en directo.
-function voiceLines() {
+// Las plantillas con huecos ({n}, {team}, {ms}…) no se generan enteras (cada nombre o cifra sería otra frase
+// y otro gasto): se generan sus trozos fijos y, aparte, los nombres de jugadores y equipos; las cifras las
+// dice la voz del navegador (ver voicedTpl en voice.js). Orden = prioridad (si no hay créditos para todo,
+// se genera lo de arriba). Las preguntas, al final: sin precalentar suenan con la voz del navegador.
+const lowerTeam = (name) => name.replace(/^Los /, 'los ').replace(/^Las /, 'las ');
+function voiceNames() {
   const teams = TEAMS.slice(0, settings.teams).map((t) => t.name);
-  const expand = (tpl) => {
-    const keys = [...tpl.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
-    if (!keys.length) return [tpl];
-    return keys.every((k) => k === 'team') ? teams.map((n) => tpl.replaceAll('{team}', n)) : [];
-  };
+  return [...new Set([
+    ...activePlayers().filter(([, p]) => !p.bot).map(([, p]) => p.name),
+    ...groupNames,
+    ...teams, ...teams.map(lowerTeam),
+  ].map(slotText).filter(Boolean))];
+}
+function voiceLines() {
   const plan = Object.keys(ROUNDS).filter((id) => settings.rounds[id] && ROUNDS[id].ok());
-  const tpl = [...quizVoice(), ...(settings.rounds.music ? musicVoice() : []), ...(settings.rounds.sleigh ? sleighVoice() : [])];
-  return [
-    '¡Atención, atención! ¡Siguiente ronda!',
-    ...plan.map((id, i) => `RONDA ${i + 1}. ${ROUNDS[id].title}`),
-    ...teams.map((n) => `TURNO DE. ${n.toUpperCase()}`),
-    ...(settings.rounds.quiz ? questions.map((q) => q.q) : []),
-    ...tpl.flatMap(expand),
+  const extra = [
+    'Dibuja {n}, de {team}.', '¡La orquesta de {team}! Tocad en el móvil, mirad la pantalla.',
+    ...TEAMS.slice(0, settings.teams).map((t) => `¡Ganan ${t.name}!`), '¡Empate!',
   ];
+  const tpl = [...quizVoice(), ...(settings.rounds.music ? musicVoice() : []), ...(settings.rounds.sleigh ? sleighVoice() : []), ...tallyVoice(), ...extra];
+  const fixed = tpl.filter((t) => !/\{\w+\}/.test(t));
+  const words = [
+    ...(settings.rounds.music ? INSTRUMENTS.map((i) => `${i.art} ${i.name.toLowerCase()}`) : []),
+    ...(settings.rounds.sleigh ? ['pino', 'muñeco de nieve', 'regalo'] : []),
+    ...tallyWords(),
+  ];
+  return {
+    groups: [
+      ['nombres y equipos', voiceNames()],
+      ['frases fijas', [
+        '¡Atención, atención! ¡Siguiente ronda!',
+        ...plan.map((id, i) => `RONDA ${i + 1}. ${ROUNDS[id].title}`),
+        ...TEAMS.slice(0, settings.teams).map((t) => `TURNO DE. ${t.name.toUpperCase()}`),
+        ...fixed,
+      ]],
+      ['trozos de chistes con nombres', tpl.filter((t) => /\{\w+\}/.test(t)).flatMap(tplFragments)],
+      ['títulos e instrumentos', words],
+      ['preguntas de esta partida (si sobran créditos; si no, voz del navegador)', settings.rounds.quiz ? questions.map((q) => q.q) : []],
+    ],
+  };
 }
 
 function initVoicePanel() {
@@ -235,7 +281,8 @@ function initVoicePanel() {
     if (c.error === 'perm') { $('#vCredits').textContent = 'Para ver aquí los créditos que quedan, dale a la clave el permiso «User → Read» en ElevenLabs.'; return; }
     if (c.error) return;
     const when = c.resetAt ? c.resetAt.toLocaleDateString('es-ES', { day: 'numeric', month: 'long' }) : '¿?';
-    $('#vCredits').textContent = `Créditos: quedan ${c.left.toLocaleString('es-ES')} de ${c.limit.toLocaleString('es-ES')} caracteres · se renuevan el ${when}`;
+    $('#vCredits').textContent = `Créditos: quedan ${c.left.toLocaleString('es-ES')} de ${c.limit.toLocaleString('es-ES')} caracteres · se renuevan el ${when}`
+      + (voiceSpent() ? ` · gastados en esta sesión: ${voiceSpent().toLocaleString('es-ES')}` : '');
   };
   $('#voiceBtn').onclick = () => { msg(voiceProblem()); $('#vCredits').textContent = ''; dlg.showModal(); showCredits(); };
   window.addEventListener('lc-voice-problem', (e) => {
@@ -256,9 +303,17 @@ function initVoicePanel() {
       const list = await listVoices($('#vKey').value.trim());
       fillVoices(list);
       const first = list.find((v) => v.mine) || list[0];
-      if (!voiceCfg.voiceId && first) $('#vVoice').value = first.id;
+      const prev = voiceCfg.voiceId;
+      const missing = prev && !list.some((v) => v.id === prev);
+      if (missing) {
+        // se conserva la voz anterior: la caché va por voz, así que cambiarla dejaría sin usar todo lo ya generado
+        $('#vVoice').insertAdjacentHTML('afterbegin', `<option value="${esc(prev)}">${esc(voiceCfg.voiceName || prev)} (de la otra cuenta)</option>`);
+        $('#vVoice').value = prev;
+      } else if (!prev && first) $('#vVoice').value = first.id;
       save(); refresh();
-      msg(`${list.filter((v) => v.mine).length} voces tuyas (arriba, ⭐) y ${list.filter((v) => !v.mine).length} predeterminadas.`);
+      msg(missing
+        ? `⚠️ La voz «${voiceCfg.voiceName || prev}» no está en esta cuenta. Añádela desde la Voice Library de ElevenLabs (debe tener el mismo ID) o lo nuevo no se podrá generar. Lo ya generado sigue sonando.`
+        : `${list.filter((v) => v.mine).length} voces tuyas (arriba, ⭐) y ${list.filter((v) => !v.mine).length} predeterminadas.${prev ? ' La voz de siempre está en esta cuenta ✓' : ''}`);
     } catch (e) { msg(e.message); }
   };
   $('#vTest').onclick = () => {
@@ -271,9 +326,34 @@ function initVoicePanel() {
     save(); refresh();
     if (!premiumReady()) return msg('Primero pon la clave y elige una voz.');
     msg('Calculando…');
-    const { total, todo, chars } = await voicePending(voiceLines());
-    if (!todo.length) return msg(`Las ${total} frases conocidas ya están listas.`);
-    if (!confirm(`Generar ${todo.length} frases (~${chars} caracteres de tu cuota de ElevenLabs)?`)) return msg('');
+    // Pide al navegador que no borre la caché de voz aunque falte espacio (se genera la víspera y se usa al día siguiente)
+    navigator.storage?.persist?.().catch(() => {});
+    if (settings.rounds.quiz && FAST === 1) localStorage.setItem(PIN, JSON.stringify(questions.map((q) => q.q)));
+    // Lo ya generado (con esta clave o con cualquier otra cuenta, misma voz) está en la caché y no se repite.
+    const { groups } = voiceLines();
+    const pend = [];
+    let total = 0;
+    for (const [name, list] of groups) {
+      const p = await voicePending(list);
+      total += p.total;
+      pend.push({ name, todo: p.todo.filter((t) => !pend.some((x) => x.todo.includes(t))) });
+    }
+    const all = pend.flatMap((g) => g.todo);
+    if (!all.length) return msg(`Las ${total} frases y trozos conocidos ya están listos.`);
+    const sum = (l) => l.reduce((n, t) => n + t.length, 0);
+    const c = await voiceCredits();
+    const RESERVE = 800; // se deja algo para lo que se genera en directo (nombres nuevos, preguntas cambiadas…)
+    const budget = c && !c.error ? Math.max(0, c.left - RESERVE) : Infinity;
+    let todo = all;
+    if (sum(all) > budget) {
+      let n = 0;
+      todo = all.filter((t) => (n += t.length) <= budget);
+    }
+    const lines = pend.filter((g) => g.todo.length).map((g) => `· ${g.name}: ${g.todo.length} (~${sum(g.todo).toLocaleString('es-ES')} car.)`).join('\n');
+    const head = c && !c.error ? `Quedan ${c.left.toLocaleString('es-ES')} créditos.\n` : '';
+    const cut = todo.length < all.length ? `\n\nNo cabe todo: genero solo las ${todo.length} primeras (~${sum(todo).toLocaleString('es-ES')} car.) y dejo ${RESERVE} de reserva. Lo demás se generará en directo si hace falta o sonará con la voz del navegador.` : '';
+    if (!todo.length) return msg(`No quedan créditos para precalentar (reserva de ${RESERVE} para el directo).`);
+    if (!confirm(`${head}Pendiente:\n${lines}${cut}\n\n¿Generar ${todo.length} (~${sum(todo).toLocaleString('es-ES')} caracteres)?`)) return msg('');
     const r = await prewarm(todo, (p) => msg(`Generando ${p.done + p.fail}/${p.total}…${p.fail ? ` (${p.fail} fallos)` : ''}`));
     msg(r.problem || `Listo: ${r.done} generadas${r.fail ? `, ${r.fail} fallidas (sonarán con la voz normal)` : ''}.`);
     refresh();
@@ -285,10 +365,13 @@ function initVoicePanel() {
 // Se elige en el lobby (👥) y se recuerda en este navegador; "sin personales" = solo el banco.
 async function loadGroup(file) {
   if (file) localStorage.setItem('lc.group', file); else localStorage.removeItem('lc.group');
-  extra = []; extraName = ''; customPhrases = [];
+  extra = []; extraName = ''; customPhrases = []; groupNames = [];
   if (file) {
     try {
-      extra = validQuestions(await (await fetch(`data/grupos/${file}`)).json());
+      const data = await (await fetch(`data/grupos/${file}`)).json();
+      // nombres para la voz pro: "participantes" del fichero o, si no hay, los protagonistas de las preguntas
+      groupNames = data.participantes || [...new Set((data.preguntas || []).flatMap((q) => [].concat(q.about || [])))];
+      extra = validQuestions(data);
       extraName = $('#qGroup').selectedOptions[0]?.textContent || file;
     } catch (e) { alert(`No se pudo cargar ${file}: ${e.message}`); }
   }
@@ -386,6 +469,10 @@ async function initLobby() {
     players = v || {};
     if (!running) renderTeams();
   });
+  net.onValue(`${base}/photos`, (v) => {
+    photos = v || {};
+    if (!running) renderTeams();
+  });
 
   show('lobby');
   publish({ phase: 'lobby' });
@@ -426,7 +513,10 @@ async function startGame(only = null) {
   scores = [0, 0, 0];
   pstats = {};
   ledger = [];
-  if (settings.voice && settings.rounds.quiz && ids.includes('quiz')) preload(questions.map((q) => q.q)); // voz pro: se generan ya, en segundo plano
+  if (settings.voice) preload(voiceNames()); // nombres de los que juegan: pocos caracteres y se reutilizan en todos los chistes
+  // Preguntas: voz pro solo si se precalentaron (si no, la del navegador); no se generan en directo para no
+  // gastar los créditos que necesitan los chistes.
+  if (settings.rounds.quiz && ids.includes('quiz')) cachedOnlyVoice(questions.map((q) => q.q));
   await Promise.all(['answers', 'draw', 'drawCtl', 'guess', 'music', 'sleigh', 'sleighLive'].map((k) => net.remove(`${base}/${k}`)));
 
   for (let r = 0; r < plan.length && running; r++) {
@@ -472,7 +562,7 @@ async function pauseForSpace(next) {
 }
 
 async function roundQuiz() {
-  if (FAST === 1) markPlayed(questions);
+  if (FAST === 1) { markPlayed(questions); localStorage.removeItem(PIN); }
   for (let i = 0; i < questions.length && running && !skipRound; i++) {
     await playQuestion(i);
     if (!running || skipRound) return;
@@ -491,11 +581,13 @@ const drawCtx = {
   isRunning: () => running && !skipRound,
   setSkip: (fn) => { skipFn = fn; },
   renderMiniScores: (sel) => renderMiniScores(sel),
+  avatar: (pid) => avatar(pid),
+  photo: (pid) => photos[pid] || null, // data URL de la foto (o null)
   showJoke: (sel, jokes) => showJoke(sel, jokes),
   get phrases() { return customPhrases; },
 };
 const tallyCtx = {
-  $, show, publish, sleep, sfx, settings, FAST, get scores() { return scores; },
+  $, show, publish, sleep, sfx, settings, FAST, get scores() { return scores; }, avatar: (pid) => avatar(pid),
   speak: (t) => speak(t, settings.voice), // → promesa (se cumple al acabar de hablar)
   waitSpace: (what) => waitSpace(what),
 };
@@ -509,8 +601,10 @@ async function waitSpace(what = 'seguir') {
 }
 
 // Cortinilla. big = anuncio "a bombo y platillo" de una ronda nueva; color = turno de equipo.
-async function intro(kicker, title, { big = false, color = null } = {}) {
+// team: índice de equipo → enseña las caras de sus miembros debajo del título (turnos de equipo)
+async function intro(kicker, title, { big = false, color = null, team = null } = {}) {
   const el = $('#intro');
+  $('#introFaces')?.remove();
   el.style.setProperty('--intro-c', color || 'var(--cream)');
   el.classList.add('on');
   if (big) {
@@ -529,6 +623,13 @@ async function intro(kicker, title, { big = false, color = null } = {}) {
   publish({ phase: 'intro', kicker, title });
   $('#introKicker').textContent = kicker;
   $('#introTitle').textContent = title;
+  if (team !== null) {
+    const list = activePlayers().filter(([, p]) => p.team === team);
+    if (list.length) {
+      $('#introTitle').insertAdjacentHTML('afterend', `<div class="intro-faces" id="introFaces">${list.map(([id, p]) => `<figure>${avatar(id)}<figcaption>${esc(p.name)}</figcaption></figure>`).join('')}</div>`);
+      gsap.from('#introFaces figure', { y: 80, scale: 0.3, opacity: 0, stagger: 0.08, duration: 0.5, delay: 0.9, ease: 'back.out(2)' });
+    }
+  }
   sfx.whoosh();
   speak(`${kicker}. ${title}`, settings.voice);
   const tl = gsap.timeline();
@@ -776,7 +877,7 @@ async function showFinal() {
   sfx.fanfare();
   gsap.from('#winner', { scale: 0, rotation: 720, duration: 1.2, ease: 'back.out(1.4)' });
   gsap.from('.fs-crown', { y: -200, opacity: 0, duration: 1, ease: 'bounce.out' });
-  speak(`${winners.length > 1 ? '¡Empate!' : `¡Ganan ${TEAMS[winners[0]].name}!`} ${finalJoke}`, settings.voice);
+  speak([winners.length > 1 ? '¡Empate!' : `¡Ganan ${TEAMS[winners[0]].name}!`, finalJoke], settings.voice);
   await sleep(1500);
   $('#finalJoke').textContent = finalJoke;
   gsap.from('#finalJoke', { opacity: 0, y: 30 });

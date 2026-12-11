@@ -28,7 +28,7 @@ export async function roundMusic(ctx) {
       if (!members.length) continue;
       const team = TEAMS[ti];
       publish({ phase: 'music-team', team: ti });
-      await intro('TURNO DE', team.name.toUpperCase(), { color: team.color });
+      await intro('TURNO DE', team.name.toUpperCase(), { color: team.color, team: ti });
       if (!isRunning()) return;
 
       const ids = members.map(([id]) => id);

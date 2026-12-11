@@ -66,3 +66,22 @@
 .sp-row.me { background: color-mix(in srgb, var(--c) 30%, transparent); }
 .sp-joke { display: block; margin-top: 10px; font-style: italic; }
 .sl-count .sl-wait { text-shadow: none; position: absolute; bottom: 6%; font-family: var(--display); font-size: clamp(1.2rem, 2.4vw, 2.4rem); color: var(--ink); background: var(--gold); border: 4px solid var(--ink); border-radius: 12px; padding: .2em .8em; box-shadow: 6px 6px 0 #000; animation: sl-blink 1.2s steps(2) infinite; }
+
+/* cronómetro de carrera (esquina inferior izquierda, grande) */
+.sl-clock { position: absolute; left: 14px; bottom: 14px; display: none; flex-direction: column; align-items: flex-start; gap: 4px; pointer-events: none; }
+.sl-clock.on { display: flex; }
+.sl-clock b { font-family: var(--display); font-weight: 400; font-size: clamp(2rem, 4.6vw, 4.8rem); line-height: 1; color: var(--gold); background: rgba(20,12,12,.82);
+  border: 4px solid var(--ink); border-radius: 14px; padding: .12em .4em; box-shadow: 6px 6px 0 #000; font-variant-numeric: tabular-nums; min-width: 4.2ch; }
+.sl-clock span { font-family: var(--display); font-size: clamp(1rem, 1.9vw, 1.9rem); color: var(--ink); background: var(--c); border: 3px solid var(--ink); border-radius: 10px; padding: .05em .45em; box-shadow: 4px 4px 0 #000; }
+/* ranking histórico en el resumen */
+.sl-records { align-self: center; width: min(94%, 1100px); background: rgba(20,12,12,.75); border: 4px solid var(--ink); border-radius: 14px; padding: .5em 1em; box-shadow: 6px 6px 0 #000; }
+.sl-records:empty { display: none; }
+.sl-records h3 { margin: 0 0 .3em; font-family: var(--display); font-weight: 400; color: var(--gold); font-size: clamp(1rem, 1.8vw, 1.8rem); }
+.sl-records ol { margin: 0; padding: 0; list-style: none; display: grid; gap: .25em; counter-reset: r; }
+.sl-records li { counter-increment: r; display: grid; grid-template-columns: 2em 6.5em auto 1fr auto; gap: .8em; align-items: baseline; border-left: 8px solid var(--c); padding: .1em .5em; color: var(--cream); font-size: clamp(.8rem, 1.35vw, 1.35rem); }
+.sl-records li::before { content: counter(r) 'º'; font-family: var(--display); color: var(--gold); }
+.sl-records li b { font-family: var(--display); font-weight: 400; font-variant-numeric: tabular-nums; }
+.sl-records li span { font-weight: 800; color: var(--c); }
+.sl-records li small { opacity: .7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sl-records li.new { background: rgba(255, 201, 60, .18); }
+.sl-records li i { font-style: normal; font-family: var(--display); color: var(--gold); animation: sl-blink 1s steps(2) infinite; }

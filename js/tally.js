@@ -5,6 +5,7 @@
 //    después, las barras de la ronda (eje en el cero: lo negativo, hacia abajo) y el ganador.
 //  · runFinal(): lo mejor y lo peor de cada ronda y la suma de todas las rondas.
 import { TEAMS, esc } from './common.js';
+import { voicedTpl } from './voice.js';
 
 export const PTS = { ok: 10, fail: -5, fast: 5, drawer: 5, star: 5, crash: -5 };
 export const ROUND_ICON = { quiz: '❓', draw: '✏️', music: '🎵', sleigh: '🦌' };
@@ -141,7 +142,15 @@ const RECAP_JOKES = [
   'Hay talento en esta mesa… repartido de aquella manera.',
   'Que no cunda el pánico: el año que viene, más y peor.',
 ];
-const fill = (tpl, o) => tpl.replace(/\{(\w+)\}/g, (_, k) => o[k] ?? '');
+// Para precalentar la voz pro: frases y plantillas del recuento, y los títulos (se dicen como hueco).
+export const tallyVoice = () => [
+  ...PYR_JOKES, ...PYR_SOLO, ...WIN_LINES, ...RECAP_JOKES,
+  'Y ahora, veamos los mejores y los peores de cada equipo.', 'Veamos los puntos de esta ronda.', 'Y ahora, la suma de todas las rondas.',
+  'Veamos {team}.', ...ORDINAL.map((o) => `${o} {team}.`), 'El mejor: {best}, «{bt}», con {bp}.', 'El menos malo: {best}, con {bp}.',
+  ' Y el peor… {worst}, con {wp}.', '{team} suman un total de…', 'Y por último, {team}…', 'Y ahora, {team}…', 'Con un total de {pts}.',
+  '¡Empate entre {teams}!', 'En la general, empate a {pts}.', 'En la general manda {team}, con {pts}.', 'En la general mandan {team}, con {pts}.',
+];
+export const tallyWords = () => [...new Set([...Object.values(TOP).flat(), ...WORST, ...GOOD, ...ZERO, ...BAD])];
 
 // ---------- recuento de una ronda ----------
 // Mismo formato en todas las rondas, con el presentador narrando:
@@ -193,7 +202,7 @@ export async function runTally(ctx, round, roundNo) {
       <div class="t-pyr" id="tPyr"></div>
       <p class="t-say" id="tSay"></p></div>`;
     gsap.from('.t-team h2', { y: -80, opacity: 0, duration: 0.5, ease: 'back.out(2)' });
-    const intro = withPlayers.length === 1 ? `Veamos ${lower(t.name)}.` : `${ORDINAL[k === withPlayers.length - 1 && k > 0 ? 2 : Math.min(k, 1)]} ${lower(t.name)}.`;
+    const intro = voicedTpl(withPlayers.length === 1 ? 'Veamos {team}.' : `${ORDINAL[k === withPlayers.length - 1 && k > 0 ? 2 : Math.min(k, 1)]} {team}.`, { team: lower(t.name) });
     await say(intro);
     const step = list.length > 6 ? 550 : 850;
     for (let i = 0; i < list.length; i++) {
@@ -202,7 +211,7 @@ export async function runTally(ctx, round, roundNo) {
       const row = document.createElement('div');
       row.className = `t-row ${r.pts < 0 ? 'neg' : ''} ${i === list.length - 1 && r.pts > 0 ? 'best' : ''}`;
       row.style.width = `${w}%`;
-      row.innerHTML = `<b>${esc(r.n)}</b><i>${sign(r.pts)}</i><em>${esc(tags[r.pid] || '')}</em>`;
+      row.innerHTML = `${ctx.avatar ? ctx.avatar(r.pid) : ''}<b>${esc(r.n)}</b><i>${sign(r.pts)}</i><em>${esc(tags[r.pid] || '')}</em>`;
       $('#tPyr').append(row);
       gsap.from(row, { y: -260, opacity: 0, duration: 0.5, ease: 'bounce.out' });
       if (r.pts < 0) sfx.wrong(); else sfx.tick();
@@ -211,15 +220,18 @@ export async function runTally(ctx, round, roundNo) {
     // el mejor y el peor, en voz alta
     const best = list[list.length - 1];
     const worst = list.length > 1 && list[0].pts < best.pts ? list[0] : null;
-    const bestTag = tags[best.pid] ? `, «${tags[best.pid]}»` : '';
-    let line = list.length === 1 ? `${best.n}${bestTag}, con ${spokenPts(best.pts)}.`
-      : best.pts > 0 ? `El mejor: ${best.n}${bestTag}, con ${spokenPts(best.pts)}.` : `El menos malo: ${best.n}, con ${spokenPts(best.pts)}.`;
-    if (worst) line += ` Y el peor… ${worst.n}, con ${spokenPts(worst.pts)}${tags[worst.pid] && WORST.includes(tags[worst.pid]) ? `. ${tags[worst.pid]}` : ''}.`;
+    // Plantilla con huecos: nombres y títulos van con la voz pro (se reaprovechan); los puntos, con la del navegador.
+    const wt = worst && tags[worst.pid] && WORST.includes(tags[worst.pid]) ? tags[worst.pid] : '';
+    let tpl = list.length === 1 ? '{best}' : best.pts > 0 ? 'El mejor: {best}' : 'El menos malo: {best}';
+    if (tags[best.pid] && (list.length === 1 || best.pts > 0)) tpl += ', «{bt}»';
+    tpl += ', con {bp}.';
+    if (worst) tpl += wt ? ` Y el peor… {worst}, con {wp}. {wt}${/[?!…]$/.test(wt) ? '' : '.'}` : ' Y el peor… {worst}, con {wp}.';
+    const line = voicedTpl(tpl, { best: best.n, bt: tags[best.pid], bp: spokenPts(best.pts), worst: worst?.n, wp: worst ? spokenPts(worst.pts) : '', wt });
     const rowsEl = [...document.querySelectorAll('#tPyr .t-row')];
     gsap.fromTo(rowsEl[rowsEl.length - 1], { scale: 1 }, { scale: 1.08, duration: 0.3, yoyo: true, repeat: 1 });
     if (worst) setTimeout(() => rowsEl[0] && gsap.fromTo(rowsEl[0], { x: -10 }, { x: 10, duration: 0.06, repeat: 7, yoyo: true, clearProps: 'x' }), 1600 * ctx.FAST);
-    await say(line.replace(/([?!….])\./g, '$1'));
-    await say(fill(pick(worst ? PYR_JOKES : PYR_SOLO), { best: best.n, worst: worst?.n, team: lower(t.name) }));
+    await say(line);
+    await say(voicedTpl(pick(worst ? PYR_JOKES : PYR_SOLO), { best: best.n, worst: worst?.n, team: lower(t.name) }));
     await ctx.waitSpace(k < withPlayers.length - 1 ? 'ver el siguiente equipo' : 'ver los puntos de la ronda');
   }
 
@@ -237,7 +249,8 @@ export async function runTally(ctx, round, roundNo) {
     const num = col.querySelector('.num');
     const o = { v: 0 };
     gsap.fromTo(col, { scale: 1 }, { scale: 1.06, duration: 0.25, yoyo: true, repeat: 1 });
-    const pre = say(ti === 0 ? `${teams[ti].name} suman un total de…` : ti === teams.length - 1 && ti > 1 ? `Y por último, ${lower(teams[ti].name)}…` : `Y ahora, ${lower(teams[ti].name)}…`);
+    const pre = say(ti === 0 ? voicedTpl('{team} suman un total de…', { team: teams[ti].name })
+      : voicedTpl(ti === teams.length - 1 && ti > 1 ? 'Y por último, {team}…' : 'Y ahora, {team}…', { team: lower(teams[ti].name) }));
     sfx.drumroll(1.2);
     addSeg(col, totals[ti], '', maxes);
     gsap.to(o, { v: totals[ti], duration: 1.2, ease: 'power2.out', onUpdate: () => { num.textContent = Math.round(o.v); } });
@@ -245,7 +258,7 @@ export async function runTally(ctx, round, roundNo) {
     num.textContent = totals[ti];
     gsap.fromTo(num, { scale: 1.6 }, { scale: 1, duration: 0.4, ease: 'back.out(2)' });
     if (totals[ti] < 0) { sfx.wrong(); gsap.fromTo(col, { x: -10 }, { x: 10, duration: 0.06, repeat: 5, yoyo: true, clearProps: 'x' }); } else sfx.correct();
-    await say(ti === 0 ? `¡${spokenPts(totals[ti])}!` : `Con un total de ${spokenPts(totals[ti])}.`);
+    await say(voicedTpl(ti === 0 ? '¡{pts}!' : 'Con un total de {pts}.', { pts: spokenPts(totals[ti]) }));
   }
   // ganador de la ronda
   if (teams.length > 1) {
@@ -259,7 +272,7 @@ export async function runTally(ctx, round, roundNo) {
   sfx.fanfare?.();
   publish({ ...base, totals, scores: scores.slice(0, teams.length), winners });
   const wNames = winners.map((ti) => teams[ti].name);
-  if (teams.length > 1) await say(winners.length > 1 ? `¡Empate entre ${listNames(wNames.map(lower))}!` : `¡${wNames[0]}!`);
+  if (teams.length > 1) await say(winners.length > 1 ? voicedTpl('¡Empate entre {teams}!', { teams: listNames(wNames.map(lower)) }) : voicedTpl('¡{team}!', { team: wNames[0] }));
   // 3) la general
   cols.forEach((col, ti) => {
     const acc = col.querySelector('.acc b');
@@ -270,8 +283,8 @@ export async function runTally(ctx, round, roundNo) {
   if (teams.length > 1) {
     const lead = Math.max(...scores.slice(0, teams.length));
     const leaders = teams.map((t, ti) => ti).filter((ti) => scores[ti] === lead);
-    await say(leaders.length > 1 ? `En la general, empate a ${spokenPts(lead)}.`
-      : `En la general manda${/^L[oa]s /.test(teams[leaders[0]].name) ? 'n' : ''} ${lower(teams[leaders[0]].name)}, con ${spokenPts(lead)}.`);
+    await say(leaders.length > 1 ? voicedTpl('En la general, empate a {pts}.', { pts: spokenPts(lead) })
+      : voicedTpl(`En la general manda${/^L[oa]s /.test(teams[leaders[0]].name) ? 'n' : ''} {team}, con {pts}.`, { team: lower(teams[leaders[0]].name), pts: spokenPts(lead) }));
   }
   await sleep(800);
 }
@@ -298,8 +311,8 @@ export async function runFinal(ctx, ledger) {
   publish({ phase: 'final-recap', lines: lines.map((l) => ({ title: l.round.title, best: l.best.n, worst: l.worst?.n || '' })) });
   stage.innerHTML = `<div class="f-recap">${lines.map((l) => `<div class="f-line">
       <span class="f-round">${ROUND_ICON[l.round.id] || ''} ${esc(l.round.title)}</span>
-      <span class="f-best" style="--c:${TEAMS[l.best.t].color}">🏅 <b>${esc(l.best.n)}</b> ${sign(l.best.pts)} <em>${esc(l.bestTag)}</em></span>
-      ${l.worst ? `<span class="f-worst" style="--c:${TEAMS[l.worst.t].color}">🤡 <b>${esc(l.worst.n)}</b> ${sign(l.worst.pts)} <em>${esc(l.worstTag)}</em></span>` : '<span></span>'}
+      <span class="f-best" style="--c:${TEAMS[l.best.t].color}">🏅 ${ctx.avatar ? ctx.avatar(l.best.pid) : ''}<b>${esc(l.best.n)}</b> ${sign(l.best.pts)} <em>${esc(l.bestTag)}</em></span>
+      ${l.worst ? `<span class="f-worst" style="--c:${TEAMS[l.worst.t].color}">🤡 ${ctx.avatar ? ctx.avatar(l.worst.pid) : ''}<b>${esc(l.worst.n)}</b> ${sign(l.worst.pts)} <em>${esc(l.worstTag)}</em></span>` : '<span></span>'}
     </div>`).join('')}</div>`;
   for (const el of document.querySelectorAll('.f-line')) {
     gsap.from(el.querySelector('.f-round'), { x: -200, opacity: 0, duration: 0.4 });

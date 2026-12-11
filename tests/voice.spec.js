@@ -117,3 +117,90 @@ test('sin configurar: todo sigue con la voz del navegador y no se llama a la API
   await expect.poll(() => page.evaluate(() => window.__spoken)).toEqual(['Uno.', 'Dos.']);
   expect(calls).toBe(0);
 });
+
+test('frase con nombre y tiempo: trozos fijos y nombre con la voz pro (reutilizables), la cifra con la del navegador', async ({ page }) => {
+  const texts = [];
+  await page.route('https://api.elevenlabs.io/**', (route) => {
+    texts.push(route.request().postDataJSON()?.text);
+    return route.fulfill({ status: 200, contentType: 'audio/mpeg', body: silentWav() });
+  });
+  await setup(page, CFG);
+  await page.goto('/index.html');
+  const tpl = '{n} ha contestado en {ms}. Ni había terminado de leer. [suspicious] Sospechoso.';
+  const clean = await page.evaluate(async (t) => {
+    const v = await import('/js/voice.js');
+    const { speak } = await import('/js/sfx.js');
+    const c = v.voicedTpl(t, { n: 'Helen', ms: '3 segundos' });
+    await speak(c);
+    await speak(v.voicedTpl(t, { n: 'Javi', ms: '7 segundos' })); // otro nombre: solo se genera «Javi»
+    return c;
+  }, tpl);
+  expect(clean).toBe('Helen ha contestado en 3 segundos. Ni había terminado de leer. Sospechoso.');
+  expect(texts).toEqual(expect.arrayContaining(['Helen', 'ha contestado en', 'Ni había terminado de leer. [suspicious] Sospechoso.', 'Javi']));
+  expect(texts.length).toBe(4);
+  expect(await page.evaluate(() => window.__spoken)).toEqual(['3 segundos', '7 segundos']);
+});
+
+test('frase con nombre ya generada entera antes (otra cuenta): se usa la caché y no se trocea', async ({ page }) => {
+  const texts = [];
+  await page.route('https://api.elevenlabs.io/**', (route) => {
+    texts.push(route.request().postDataJSON()?.text);
+    return route.fulfill({ status: 200, contentType: 'audio/mpeg', body: silentWav() });
+  });
+  await setup(page, CFG);
+  await page.goto('/index.html');
+  await page.evaluate(async () => {
+    const v = await import('/js/voice.js');
+    const { speak } = await import('/js/sfx.js');
+    const t = '{n} lo sabía antes de que existiera la pregunta.';
+    const c = v.voicedTpl(t, { n: 'Marta' });
+    v.preload([c]); // como la caché de antes: la frase entera
+    await new Promise((r) => setTimeout(r, 600));
+    await speak(c);
+  });
+  expect(texts).toEqual(['Marta lo sabía antes de que existiera la pregunta.']);
+});
+
+test('precalentar: desglose por prioridad y tope según los créditos que quedan', async ({ page }) => {
+  const texts = [];
+  await page.route('https://api.elevenlabs.io/**', (route) => {
+    const req = route.request();
+    if (req.url().includes('/user/subscription')) return route.fulfill({ status: 200, contentType: 'application/json', body: '{"character_count":8000,"character_limit":10000}' });
+    texts.push(req.postDataJSON()?.text);
+    return route.fulfill({ status: 200, contentType: 'audio/mpeg', body: silentWav(0.05) });
+  });
+  await setup(page, CFG);
+  await page.goto('/screen.html?net=local');
+  let dialog = '';
+  page.on('dialog', (d) => { dialog = d.message(); d.accept(); });
+  await page.click('#voiceBtn');
+  await page.click('#vWarm');
+  await expect.poll(() => dialog).toContain('nombres y equipos');
+  expect(dialog).toMatch(/Quedan 2\.?000 créditos/);
+  expect(dialog).toContain('No cabe todo');
+  await expect(page.locator('#vMsg')).toContainText('Listo', { timeout: 30000 });
+  const chars = texts.reduce((n, t) => n + t.length, 0);
+  expect(chars).toBeLessThanOrEqual(1200); // 2.000 − 800 de reserva
+  expect(texts).toContain('Los Turrones'); // los nombres de equipo van antes que los trozos de chistes
+});
+
+test('preguntas: sin precalentar, voz del navegador (no gastan créditos en directo)', async ({ page }) => {
+  const texts = [];
+  await page.route('https://api.elevenlabs.io/**', (route) => {
+    texts.push(route.request().postDataJSON()?.text);
+    return route.fulfill({ status: 200, contentType: 'audio/mpeg', body: silentWav() });
+  });
+  await setup(page, CFG);
+  await page.goto('/index.html');
+  await page.evaluate(async () => {
+    const v = await import('/js/voice.js');
+    const { speak } = await import('/js/sfx.js');
+    v.cachedOnlyVoice(['¿Cuántos Reyes Magos hay?', '¿De qué color es el traje de Papá Noel?']);
+    v.preload(['¿De qué color es el traje de Papá Noel?']); // esta sí se precalentó
+    await new Promise((r) => setTimeout(r, 600));
+    await speak('¿Cuántos Reyes Magos hay?');
+    await speak('¿De qué color es el traje de Papá Noel?');
+  });
+  expect(texts).toEqual(['¿De qué color es el traje de Papá Noel?']);
+  expect(await page.evaluate(() => window.__spoken)).toEqual(['¿Cuántos Reyes Magos hay?']);
+});

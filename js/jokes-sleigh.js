@@ -1,5 +1,5 @@
 // Chistes y premios de la ronda "Los Renos del Polvorón". Plantillas: {name} {team} {n} {time} {pct} {e}
-import { voiced } from './voice.js';
+import { voiced, voicedTpl } from './voice.js';
 
 const used = new Map();
 function pick(cat, vars = {}) {
@@ -10,7 +10,7 @@ function pick(cat, vars = {}) {
   const s = free[Math.floor(Math.random() * free.length)];
   u.add(list.indexOf(s));
   used.set(cat, u);
-  return voiced(s.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? ''));
+  return voicedTpl(s, vars);
 }
 
 const T = {

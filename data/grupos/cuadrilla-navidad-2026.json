@@ -1,5 +1,6 @@
 {
   "_info": "Preguntas personales de la cuadrilla (Navidad 2026). Un fichero por grupo de amigos; se elige en el lobby y se suma al banco genérico.",
+  "participantes": ["Paula", "Jose", "Javi", "Inma", "Óscar", "Marta", "Elena", "Helen", "Laura", "Lora"],
   "preguntas": [
     { "about": "Helen", "q": "¿Cómo se llaman las hermanas de Helen?", "options": ["Carmen y Begoña", "Carmen y Beatriz", "Begoña y Pilar", "Marta y Begoña"], "correct": 0 },
     { "about": "Oscar", "q": "¿En qué ciudad se tiró Óscar por las escaleras?", "options": ["Ibiza", "Málaga", "Logroño", "Marsella"], "correct": 0 },

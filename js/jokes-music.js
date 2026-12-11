@@ -1,6 +1,6 @@
 // Chistes y premios irónicos de la ronda de música. Plantillas: {name} {inst} {taps} {notes} {pct} {team} {ms}
 import { instById } from './music-core.js';
-import { voiced } from './voice.js';
+import { voiced, voicedTpl } from './voice.js';
 
 const used = new Map();
 function pick(cat, list, vars = {}) {
@@ -10,7 +10,7 @@ function pick(cat, list, vars = {}) {
   const s = free[Math.floor(Math.random() * free.length)];
   u.add(list.indexOf(s));
   used.set(cat, u);
-  return voiced(s.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? ''));
+  return voicedTpl(s, vars);
 }
 
 const T = {
@@ -100,7 +100,7 @@ export function musicAwards(stats) {
 
 export function musicTeamJoke(team, avg) {
   const [, s] = T.team.find(([min]) => avg >= min);
-  return voiced(s.replace('{team}', team));
+  return voicedTpl(s, { team });
 }
 
 export const voiceTemplates = () => [...Object.values(T).flat(2), ...TUTORIAL.map((s) => s.text)].filter((s) => typeof s === 'string');

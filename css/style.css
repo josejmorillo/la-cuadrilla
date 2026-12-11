@@ -526,7 +526,7 @@ body.pad {
 .t-team h2 { font-family: var(--display); font-weight: 400; color: var(--c); font-size: clamp(1.8rem, 4.5vw, 4.5rem); text-shadow: 5px 5px 0 var(--ink); }
 .t-pyr { flex: 1; width: 100%; min-height: 0; display: flex; flex-direction: column-reverse; align-items: center; justify-content: flex-start; gap: .7vh; }
 .t-row { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; column-gap: 1em; align-items: center; padding: .35em 1em;
-  background: var(--c); color: var(--ink); border: 4px solid var(--ink); border-radius: 12px; box-shadow: 5px 5px 0 var(--ink); max-height: 9vh; }
+  background: var(--c); color: var(--ink); border: 4px solid var(--ink); border-radius: 12px; box-shadow: 5px 5px 0 var(--ink); max-height: 11vh; }
 .t-row b { font-family: var(--display); font-weight: 400; font-size: clamp(.9rem, 2.1vw, 2rem); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .t-row i { grid-row: span 2; font-style: normal; font-family: var(--display); font-size: clamp(1.2rem, 2.8vw, 2.8rem); }
 .t-row em { font-style: normal; font-weight: 800; font-size: clamp(.7rem, 1.2vw, 1.15rem); opacity: .8; }
@@ -605,3 +605,31 @@ body.pad {
 #final .fs.lose .fs-step small { font-size: clamp(.8rem, 1.4vw, 1.4rem); }
 .f-recap { width: 100%; padding: 0 1vw; box-sizing: border-box; }
 .f-line { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1.3fr); }
+
+/* ---------- fotos de los jugadores (photo-pad.js / pantalla) ---------- */
+.ph-open { margin-top: 1.2em; font: 800 1.15rem 'Bricolage Grotesque', sans-serif; padding: .7em 1.2em; border: 4px solid var(--ink); border-radius: 14px; background: var(--gold); color: var(--ink); box-shadow: 5px 5px 0 var(--ink); }
+.ph-me { display: block; width: 38vw; max-width: 170px; aspect-ratio: 1; margin: 1em auto 0; border-radius: 50%; border: 5px solid var(--ink); box-shadow: 5px 5px 0 var(--ink); object-fit: cover; }
+.ph-editor { position: fixed; inset: 0; z-index: 50; background: #071a14; display: flex; flex-direction: column; align-items: center; gap: .7em; padding: 1em; overflow-y: auto; }
+.ph-editor[hidden] { display: none; }
+.ph-editor h2 { padding: 0 2.2em; text-align: center; font-family: var(--display); font-weight: 400; color: var(--gold); margin: .2em 0; }
+.ph-editor canvas { width: min(78vw, 360px); aspect-ratio: 1; border-radius: 50%; border: 6px solid var(--ink); box-shadow: 6px 6px 0 #000; touch-action: none; background: #222; }
+.ph-tip { margin: 0; color: var(--cream); opacity: .75; font-weight: 800; font-size: .9rem; }
+.ph-editor input[type=range] { width: min(78vw, 360px); accent-color: var(--gold); }
+.ph-skins { display: grid; grid-template-columns: repeat(4, 1fr); gap: .4em; width: min(94vw, 420px); }
+.ph-skins button { font-size: 1.7rem; padding: .2em 0; border: 3px solid var(--ink); border-radius: 12px; background: var(--cream); display: flex; flex-direction: column; align-items: center; }
+.ph-skins button small { font: 800 .62rem 'Bricolage Grotesque', sans-serif; color: var(--ink); }
+.ph-skins button.on { background: var(--gold); box-shadow: 0 0 0 3px var(--gold), 4px 4px 0 var(--ink); }
+.ph-actions { display: flex; gap: .8em; }
+.ph-again { font: 800 1rem 'Bricolage Grotesque', sans-serif; padding: .6em 1em; border: 4px solid var(--ink); border-radius: 12px; background: var(--cream); }
+.ph-close { position: absolute; top: .6em; right: .6em; font-size: 1.3rem; border: 3px solid var(--ink); border-radius: 50%; width: 2em; height: 2em; background: var(--cream); }
+/* avatar en la pantalla */
+.ava { display: inline-block; width: 1.9em; height: 1.9em; border-radius: 50%; object-fit: cover; vertical-align: middle; border: 3px solid var(--ink); background: var(--c, #555); flex: none; }
+.ava.none { display: inline-flex; align-items: center; justify-content: center; font-family: var(--display); color: var(--ink); font-size: .85em; }
+.team-col li .ava { margin-right: .35em; width: 2.3em; height: 2.3em; }
+.t-row { grid-template-columns: auto 1fr auto; }
+.t-row .ava { grid-row: span 2; width: min(7.5vh, 5vw); height: min(7.5vh, 5vw); font-size: min(3.4vh, 2.2vw); }
+.f-best .ava, .f-worst .ava { width: 2.2em; height: 2.2em; margin-right: .3em; }
+.intro-faces { display: flex; justify-content: center; flex-wrap: wrap; gap: 1.2vw; margin-top: 3vh; }
+.intro-faces figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: .4vh; }
+.intro-faces .ava { width: 13vh; height: 13vh; font-size: 5vh; border-width: 5px; box-shadow: 6px 6px 0 var(--ink); }
+.intro-faces figcaption { font-family: var(--display); color: var(--cream); font-size: clamp(.9rem, 1.6vw, 1.6rem); text-shadow: 3px 3px 0 var(--ink); }

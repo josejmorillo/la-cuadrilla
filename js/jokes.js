@@ -1,6 +1,6 @@
 // Comentarios irónicos del presentador. {n} = nombre, {ms} = tiempo (en segundos redondos), {team} = equipo.
 import { sayMs } from './common.js';
-import { voiced } from './voice.js';
+import { voiced, voicedTpl } from './voice.js';
 
 const T = {
   fastest: [
@@ -129,7 +129,7 @@ function pick(key, vars = {}) {
   if (!options.length) { list.forEach((_, i) => used.delete(`${key}${i}`)); options = list; }
   const s = options[Math.floor(Math.random() * options.length)];
   used.add(`${key}${list.indexOf(s)}`);
-  return voiced(s.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? ''));
+  return voicedTpl(s, vars);
 }
 
 // rows: ranking ya ordenado [{ n, ok, c, ms }]. Devuelve UNA frase (para no alargar la pausa):

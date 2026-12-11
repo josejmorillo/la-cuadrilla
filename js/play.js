@@ -6,6 +6,7 @@ import { COLORS, WIDTHS, fitCanvas, drawStrokes, watchSketch } from './sketch.js
 import { contentKeys, classifyGuess, maskHtml, key, LOCK_MS, FAIL_PENALTY, WORDS_PER_PHRASE } from './draw-words.js';
 import { renderMusicPhase, stopMusicPad } from './music-pad.js';
 import { renderSleighPhase, stopSleighPad } from './sleigh-pad.js';
+import { initPhotoPad, photoButtonHtml } from './photo-pad.js';
 
 const gsap = window.gsap;
 const $ = (s) => document.querySelector(s);
@@ -18,6 +19,7 @@ let me = null;
 let shownKey = '';
 let shownAt = 0;
 const answered = {};
+let myPhoto = null; // foto propia (data URL) si se la ha hecho
 
 function view(id) {
   document.querySelectorAll('.pv').forEach((v) => v.classList.toggle('active', v.id === id));
@@ -420,7 +422,8 @@ function render() {
 
   switch (state.phase) {
     case 'lobby':
-      return msg(team.emoji, '¡Estás dentro!', `Equipo <b>${esc(team.name)}</b><br>Espera a que empiece la gala`);
+      return msg(team.emoji, '¡Estás dentro!', `Equipo <b>${esc(team.name)}</b><br>Espera a que empiece la gala`
+        + `${myPhoto ? `<img class="ph-me" src="${myPhoto}" alt="">` : ''}${photoButtonHtml(!!myPhoto)}`);
     case 'intro':
       return msg('🎬', state.title || '¡Empezamos!', esc(state.kicker || ''));
     case 'question':
@@ -482,6 +485,7 @@ async function join(name, team) {
     pid = mine[0];
     sessionStorage.setItem(`lc-pid-${room}`, pid);
     watchMe();
+    window.dispatchEvent(new Event('lc-pid'));
     const inGame = state?.phase && state.phase !== 'lobby';
     return net.update(`${base}/players/${pid}`, inGame ? { name } : { name, team });
   }
@@ -495,6 +499,11 @@ async function start() {
   pid = sessionStorage.getItem(k) || Math.random().toString(36).slice(2, 10);
   sessionStorage.setItem(k, pid);
   watchMe();
+  initPhotoPad({ net, base, getPid: () => pid, getTeam: () => me?.team ?? 0 });
+  let unsubPhoto = null;
+  const watchPhoto = () => { unsubPhoto?.(); unsubPhoto = net.onValue(`${base}/photos/${pid}`, (v) => { myPhoto = v || null; render(); }); };
+  watchPhoto();
+  window.addEventListener('lc-pid', watchPhoto); // al recuperar el sitio por nombre cambia el pid
   net.onValue(`${base}/state`, (v) => { state = v; render(); });
 }
 

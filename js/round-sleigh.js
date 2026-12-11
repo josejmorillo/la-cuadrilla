@@ -32,11 +32,12 @@ function mount() {
         <span class="counter" id="slTitle">🦌💨 Los Renos del Polvorón</span>
         <div class="mini-scores" id="slScores"></div>
       </div>
-      <div class="sl-stage" id="slStage"><canvas id="slCanvas"></canvas><div class="sl-info" id="slInfo"></div><div class="sl-count" id="slCount"></div></div>
+      <div class="sl-stage" id="slStage"><canvas id="slCanvas"></canvas><div class="sl-info" id="slInfo"></div><div class="sl-count" id="slCount"></div><div class="sl-clock" id="slClock"></div></div>
     </section>
     <section id="sleighSummary" class="view">
       <div class="sum-head"><h2 class="sum-title sl-title">🦌💨 ¿Quién llega a casa?</h2></div>
       <div class="sl-cards" id="slCards"></div>
+      <div class="sl-records" id="slRecords"></div>
       <div class="joke" id="slSumJoke"></div>
     </section>`);
 }
@@ -64,6 +65,23 @@ function injectLobbyOption() {
 }
 if (typeof document !== 'undefined') queueMicrotask(injectLobbyOption);
 
+// ---------- cronómetro y récords ----------
+// Tiempo con una cifra decimal en carrera ("56,5") y con centésimas en el ranking ("56,48").
+const fmtClock = (t, dec = 1) => t.toFixed(dec).replace('.', ',');
+const REC_KEY = 'lc.sleighRecords';
+// Ranking histórico (en este portátil), separado por nivel: [{ t, team, ti, names, crashes, date }]
+export function loadRecords(level) {
+  try { return JSON.parse(localStorage.getItem(REC_KEY) || '{}')[level] || []; } catch { return []; }
+}
+function saveRecords(level, entries) {
+  let all = {};
+  try { all = JSON.parse(localStorage.getItem(REC_KEY) || '{}'); } catch { all = {}; }
+  const list = [...(all[level] || []), ...entries].sort((a, b) => a.t - b.t).slice(0, 10);
+  all[level] = list;
+  localStorage.setItem(REC_KEY, JSON.stringify(all));
+  return list;
+}
+
 export async function roundSleigh(ctx) {
   mount();
   const { net, base, publish, $, show, wait, sleep, speak, sfx, activePlayers, isRunning, setSkip } = ctx;
@@ -76,6 +94,7 @@ export async function roundSleigh(ctx) {
   const level = ctx.settings.sleighLevel === 'hard' ? 'hard' : 'normal'; // lobby: 🏔️ normal | difícil (horquillas)
   const track = makeTrack(seed, fast, level);
   const turnId = `s${Date.now().toString(36)}`;
+  const DEBUG = new URLSearchParams(location.search).has('debug'); // ?debug: choques, reapariciones y pulsaciones en consola
   const rnd = Math.random;
 
   const groups = [];
@@ -148,7 +167,15 @@ export async function roundSleigh(ctx) {
         if (d > -500 && d < 5000) { lat.push(Math.max(0, d)); if (lat.length > 60) lat.shift(); }
       }
       if (x.on) {
-        if (!r.on && ms >= r.applied) startFart(T, r);
+        // Cada pulsación es un mensaje nuevo (at = hora del móvil al pulsar). Antes se comparaba ms con lo ya
+        // aplicado y, como la pantalla aplica en pasos de 1/60 s, solía ir unos ms por delante: ~1 de cada 3
+        // pulsaciones se ignoraba hasta soltar (sensación de retraso). Sin at (mando antiguo), como antes.
+        const fresh = x.at ? x.at !== r.onAt : ms >= r.applied;
+        if (!r.on && fresh) {
+          r.onAt = x.at;
+          startFart(T, r);
+          if (DEBUG) console.log(`[renos] pedo de ${r.name}: llega ${Math.round(clock.now() - x.at)} ms después de pulsar`);
+        }
       } else {
         const wasOn = r.on;
         stopFart(r);
@@ -196,7 +223,6 @@ export async function roundSleigh(ctx) {
     if (want) startFart(T, r); else stopFart(r);
   }
 
-  const DEBUG = new URLSearchParams(location.search).has('debug'); // ?debug: choques y reapariciones en consola
   function onEvent(T, ev) {
     const name = T.team.name;
     if (DEBUG && ev.type === 'crash') { T.dbgCrash = ev; console.log(`[renos] ${name} choca (${ev.kind}${ev.e ? ` ${ev.e}` : ''}) en p=${ev.p.toFixed(1)} d=${ev.d.toFixed(1)}`); }
@@ -308,6 +334,66 @@ export async function roundSleigh(ctx) {
   }
   // Emoji como imágenes cacheadas: pintar emoji con fillText en cada fotograma es lentísimo en Chrome/Windows
   // (decenas por fotograma → tirones). Se rasteriza cada emoji una vez por tamaño (en pasos de 4 px).
+  // Caras de los jugadores (fotos del lobby) en lugar del 🦌: se decodifican UNA vez al empezar la ronda y se
+  // rasterizan en círculo con el borde del equipo, una imagen por tamaño (pasos de 4 px). En cada fotograma
+  // solo hay un drawImage por reno, igual que con el emoji: sin recortes ni escalados de la foto original.
+  const faces = new Map(); // pid → ImageBitmap | HTMLImageElement
+  for (const T of teams) for (const m of T.members) {
+    const url = ctx.photo?.(m.pid);
+    if (!url) continue;
+    const im = new Image();
+    im.onload = async () => { try { faces.set(m.pid, window.createImageBitmap ? await createImageBitmap(im) : im); } catch { faces.set(m.pid, im); } };
+    im.src = url;
+  }
+  const perf = { n: 0, ms: 0, max: 0, at: performance.now(), faces: 0 }; // ?debug: coste del pintado
+  const faceSprites = new Map();
+  const warmed = new Set();
+  const warmQ = []; // tamaños pendientes de preparar: unos pocos por fotograma (sin picos)
+  const faceSprite = (pid, px, color, basePx = px) => {
+    const src = faces.get(pid);
+    if (!src) return null;
+    // la primera vez que se pinta esta cara a esta escala, se preparan TODOS sus tamaños (el reno crece al
+    // tirarse el pedo: ×1 a ×1,4); así en plena carrera nunca se rasteriza nada nuevo
+    const wk = `${pid}|${Math.round(basePx / 4)}`;
+    if (!warmed.has(wk)) {
+      warmed.add(wk);
+      for (let q = basePx + 4; q <= basePx * 1.42 + 4; q += 4) warmQ.push([pid, src, q, color]); // se hacen poco a poco
+    }
+    return faceSpriteAt(pid, src, px, color);
+  };
+  const faceSpriteAt = (pid, src, px, color) => {
+    const size = Math.max(8, Math.ceil(px / 4) * 4);
+    const key = `${pid}|${size}`;
+    let c = faceSprites.get(key);
+    if (!c) {
+      const dpr = window.devicePixelRatio || 1;
+      const side = Math.ceil(size * dpr);
+      c = document.createElement('canvas');
+      c.width = c.height = side;
+      const cg = c.getContext('2d');
+      const r = side / 2;
+      cg.beginPath();
+      cg.arc(r, r, r - 1, 0, Math.PI * 2);
+      cg.fillStyle = '#140c0c';
+      cg.fill();
+      cg.save();
+      cg.beginPath();
+      cg.arc(r, r, r * 0.8, 0, Math.PI * 2);
+      cg.clip();
+      cg.drawImage(src, r * 0.2, r * 0.2, side * 0.8, side * 0.8);
+      cg.restore();
+      cg.lineWidth = r * 0.14;
+      cg.strokeStyle = color;
+      cg.beginPath();
+      cg.arc(r, r, r * 0.86, 0, Math.PI * 2);
+      cg.stroke();
+      c.size = size;
+      perf.faces = (perf.faces || 0) + 1;
+      if (faceSprites.size > 600) faceSprites.clear();
+      faceSprites.set(key, c);
+    }
+    return c;
+  };
   const sprites = new Map();
   const sprite = (e, px) => {
     const size = Math.max(8, Math.ceil(px / 4) * 4);
@@ -615,7 +701,10 @@ export async function roundSleigh(ctx) {
       const a = (r.a * Math.PI) / 180 + th;
       const rx = cx + Math.cos(a) * R * 0.98;
       const ry = cy - Math.sin(a) * R * 0.98;
-      emoji('🦌', rx, ry, scale * k * (1.1 + r.glow * 0.5));
+      const fpx = scale * k * (1.25 + r.glow * 0.5);
+      const fc = falling ? (faces.get(r.pid) ? faceSpriteAt(r.pid, faces.get(r.pid), fpx, T.team.color) : null) : faceSprite(r.pid, fpx, T.team.color, scale * 1.25);
+      if (fc) g.drawImage(fc, rx - fpx / 2, ry - fpx / 2, fpx, fpx);
+      else emoji('🦌', rx, ry, scale * k * (1.1 + r.glow * 0.5));
       if (!falling) { // nombres siempre: como el trineo gira, cada uno busca dónde está su reno
         const lx = cx + Math.cos(a) * (R + scale * 1.3);
         const ly = cy - Math.sin(a) * (R + scale * 1.3);
@@ -681,8 +770,25 @@ export async function roundSleigh(ctx) {
     g.fillText(msg[1], x0 + w / 2, H * 0.52);
   }
 
+  // Cronómetro grande (esquina): tiempo de carrera y, debajo, los que ya han llegado
+  let clockTxt = '';
+  function updateClock() {
+    const el = $('#slClock');
+    if (!el) return;
+    const racing = teams.some((T) => T.s.status !== 'ready');
+    let html = '';
+    if (racing) {
+      const t = Math.max(...teams.map((T) => (T.s.status === 'done' ? T.s.finishT : T.s.t)));
+      html = `<b>⏱️ ${fmtClock(t)}</b>${teams.filter((T) => T.s.status === 'done').sort((a, b) => a.s.finishT - b.s.finishT)
+        .map((T) => `<span style="--c:${T.team.color}">🏁 ${T.team.emoji} ${fmtClock(T.s.finishT, 2)}</span>`).join('')}`;
+    }
+    if (html !== clockTxt) { clockTxt = html; el.innerHTML = html; el.classList.toggle('on', !!html); }
+  }
+
   let merged = true;
   function render(now) {
+    const t0 = performance.now();
+    for (let n = 0; n < 4 && warmQ.length; n++) faceSpriteAt(...warmQ.shift());
     if (!W) fit();
     g.clearRect(0, 0, W, H);
     const vis = (H - HUD_H) / scaleFor();
@@ -709,6 +815,7 @@ export async function roundSleigh(ctx) {
       });
     }
     drawHud();
+    updateClock();
     const L = latStats();
     if (L) { // indicador de latencia (esquina inferior derecha)
       g.font = '800 13px "Bricolage Grotesque", sans-serif';
@@ -719,6 +826,11 @@ export async function roundSleigh(ctx) {
       g.fillRect(W - g.measureText(txt).width - 18, H - 26, g.measureText(txt).width + 14, 22);
       g.fillStyle = L.med < 150 ? '#9be36b' : L.med < 300 ? '#ffc93c' : '#ff4d5e';
       g.fillText(txt, W - 10, H - 10);
+    }
+    if (DEBUG) {
+      const dt = performance.now() - t0;
+      perf.n++; perf.ms += dt; perf.max = Math.max(perf.max, dt);
+      if (now - perf.at > 5000) { console.log(`[renos] pintado: media ${(perf.ms / perf.n).toFixed(2)} ms, máx ${perf.max.toFixed(1)} ms, ${Math.round(perf.n / ((now - perf.at) / 1000))} fps, caras ${faces.size}, imágenes de cara nuevas ${perf.faces || 0}, rótulos en caché ${labels.size}`); Object.assign(perf, { n: 0, ms: 0, max: 0, at: now, faces: 0 }); }
     }
     raf = requestAnimationFrame(render);
   }
@@ -734,8 +846,12 @@ export async function roundSleigh(ctx) {
     show('sleigh');
     ctx.renderMiniScores('#slScores');
     $('#slCount').textContent = '';
+    $('#slClock').innerHTML = '';
+    $('#slClock').classList.remove('on');
     ro.observe($('#slStage'));
     fit();
+    // explosión de choque y bandera de meta: sus tamaños se rasterizan ya (antes, el primer choque daba un tirón)
+    { const sc = scaleFor(); for (let q = sc * 2.6; q <= sc * 4.3 + 4; q += 4) sprite('💥', q); sprite('🏁', sc * 1.4); }
     let lastT = performance.now();
     let acc = 0;
     timer = setInterval(() => {
@@ -816,6 +932,13 @@ export async function roundSleigh(ctx) {
     const ranked = [...teams].sort((a, b) => results[`t${b.ti}`].pts - results[`t${a.ti}`].pts);
     const anyDone = teams.some((T) => T.s.status === 'done');
     const joke = sleighFinalLine(ranked[0].team.name, anyDone);
+    // ranking histórico de tiempos (solo equipos que llegan; no en las pruebas rápidas)
+    const stamp = Date.now();
+    const newRecs = fast ? [] : teams.filter((T) => T.s.status === 'done').map((T) => ({
+      t: Math.round(T.s.finishT * 100) / 100, team: T.team.name, ti: T.ti, names: T.members.map((m) => m.name), crashes: T.s.crashes.length, date: stamp,
+    }));
+    const records = newRecs.length ? saveRecords(level, newRecs) : loadRecords(level);
+    const bestEver = records[0] && records[0].date === stamp ? records[0] : null;
     publish({ phase: 'sleigh-summary', turnId, results, awards, farts, joke });
     show('sleighSummary');
     const secs = (v) => `${String(v || 0).replace('.', ',')} s`;
@@ -839,7 +962,10 @@ export async function roundSleigh(ctx) {
       gsap.to(o, { v: Number(el.dataset.v), duration: 1.4, delay: 0.3 + k * 0.2, onUpdate: () => { el.textContent = Math.round(o.v); } });
     });
     gsap.from('.sl-card', { y: 80, opacity: 0, rotation: () => gsap.utils.random(-5, 5), stagger: 0.15, duration: 0.6, ease: 'back.out(1.8)' });
-    ctx.showJoke('#slSumJoke', [joke]); // los premios ya se ven en las tarjetas
+    $('#slRecords').innerHTML = records.length ? `<h3>🏆 Mejores tiempos · ${level === 'hard' ? '🏔️ difícil' : 'normal'}</h3><ol>${records.slice(0, 5).map((r) => `<li class="${r.date === stamp ? 'new' : ''}" style="--c:${TEAMS[r.ti]?.color || '#fff'}">
+        <b>${fmtClock(r.t, 2)} s</b><span>${esc(r.team)}</span><small>${esc(r.names.join(', '))} · 💥 ${r.crashes} · ${new Date(r.date).toLocaleDateString('es-ES')}</small>${r.date === stamp ? '<i>¡NUEVO!</i>' : ''}</li>`).join('')}</ol>` : '';
+    if (records.length) gsap.from('#slRecords li', { x: 80, opacity: 0, stagger: 0.1, duration: 0.4, delay: 1 });
+    ctx.showJoke('#slSumJoke', [bestEver ? `¡Nuevo récord! ${bestEver.team}, ${fmtClock(bestEver.t, 2).replace(',', ' coma ')} segundos. ${joke}` : joke]); // los premios ya se ven en las tarjetas
     if (anyDone) window.confetti?.({ particleCount: 160, spread: 100, origin: { y: 0.5 } });
     await wait(16000);
   } finally {

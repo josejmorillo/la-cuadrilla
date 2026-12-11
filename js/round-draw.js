@@ -6,6 +6,7 @@
 import { TEAMS, esc } from './common.js';
 import { fitCanvas, drawStrokes, watchSketch } from './sketch.js';
 import { turnJokes, wordJoke, failJoke } from './jokes.js';
+import { voicedTpl } from './voice.js';
 import { DRAW_PHRASES, isValidPhrase, wordPoints, FAIL_PENALTY, DRAWER_BONUS, HINT_AT, pickHint, maskHtml, parsePhrase, WORDS_PER_PHRASE } from './draw-words.js';
 
 // Orden alterno. Los equipos más pequeños repiten dibujante (desde el primero) para que todos dibujen
@@ -112,7 +113,7 @@ export async function roundDraw(ctx) {
     fitCanvas(canvas);
     drawStrokes(canvas, {});
     publish({ phase: 'draw-ready', ...common });
-    speak(`Dibuja ${drawer.name}, de ${team.name}.`);
+    speak(voicedTpl('Dibuja {n}, de {team}.', { n: drawer.name, team: team.name }));
     gsap.from('#drawWho', { scale: 0, rotation: -10, duration: 0.6, ease: 'back.out(2)' });
     gsap.from('#drawMask .mw', { y: -40, opacity: 0, stagger: 0.08, duration: 0.4 });
     for (let s = 4; s > 0 && isRunning(); s--) {
