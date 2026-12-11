@@ -91,7 +91,7 @@ export function monoHtml(ctx, pid, mood = 'idle', color = '#888') {
     + '<line class="torso" x1="20" y1="5" x2="20" y2="26"/></svg><span class="mono-fx"></span></span>';
 }
 export const setMood = (els, mood) => [].concat(els).forEach((el) => { if (el) el.className = `mono ${mood}`; });
-const mobHtml = (ctx, list, color) => `<div class="mob">${list.map((r) => monoHtml(ctx, r.pid, 'idle', color)).join('')}</div>`;
+const mobHtml = (ctx, list, color) => `<div class="mob" style="--n:${Math.max(1, list.length)}">${list.map((r) => monoHtml(ctx, r.pid, 'idle', color)).join('')}</div>`;
 
 // ---------- barras con eje en el cero ----------
 // La altura es proporcional a los puntos (sin mínimo fijo) y lo negativo baja por debajo de la línea del cero.
@@ -103,10 +103,12 @@ export function barsHtml(teams, stacks, { acc = null, mobs = null } = {}) {
   const maxNeg = Math.max(0, ...negSum);
   const span = maxPos + maxNeg || 1;
   const posPct = maxPos + maxNeg ? (100 * maxPos) / span : 100;
-  return `<div class="t-bars">${teams.map((t, ti) => `<div class="t-col" style="--c:${t.color}">
-      <div class="crown"></div>
+  // Con monigotes, la corona va al lado de la cifra y la cifra y la cuadrilla viajan encima de la barra, en un
+  // hueco reservado arriba del gráfico (--head): nada se sale ni tapa el título.
+  return `<div class="t-bars ${mobs ? 'with-mob' : ''}">${teams.map((t, ti) => `<div class="t-col" style="--c:${t.color}">
+      ${mobs ? '' : '<div class="crown"></div>'}
       <div class="plot">
-        <div class="pos" style="height:${posPct}%">${mobs ? mobs[ti] || '' : ''}<div class="num">?</div></div>
+        <div class="pos" style="height:${posPct}%">${mobs ? `${mobs[ti] || ''}<div class="num-row"><div class="crown"></div><div class="num">?</div></div>` : '<div class="num">?</div>'}</div>
         <div class="zero"></div>
         <div class="neg" style="height:${100 - posPct}%"></div>
       </div>
@@ -122,7 +124,7 @@ export function addSeg(col, v, label, maxes) {
   seg.className = `seg ${neg ? 'neg' : ''}`;
   seg.innerHTML = label ? `<span>${label}</span>` : '';
   if (neg) area.append(seg); else area.insertBefore(seg, area.querySelector('.mob') || area.querySelector('.num'));
-  const room = col.querySelector('.mob') ? 52 : 82; // lo que queda libre, para la cifra (y los monigotes)
+  const room = col.querySelector('.mob') ? 100 : 82; // sin monigotes, 18 % libre para la cifra; con ellos, van en --head
   const pct = room * (neg ? (maxNeg ? -v / maxNeg : 0) : maxPos ? v / maxPos : 0);
   window.gsap.fromTo(seg, { height: '0%' }, { height: `${pct}%`, duration: 1.2, ease: 'power2.out' });
   return seg;
@@ -214,7 +216,7 @@ export async function runTally(ctx, round, roundNo) {
     const { t, list } = withPlayers[k];
     stage.innerHTML = `<div class="t-team" style="--c:${t.color}">
       <h2>${t.emoji} ${esc(t.name)}</h2>
-      <div class="t-pyr" id="tPyr"></div>
+      <div class="t-pyr ${list.length >= 6 ? 'dense' : ''}" id="tPyr" style="--n:${list.length}"></div>
       <p class="t-say" id="tSay"></p></div>`;
     gsap.from('.t-team h2', { y: -80, opacity: 0, duration: 0.5, ease: 'back.out(2)' });
     const intro = voicedTpl(withPlayers.length === 1 ? 'Veamos {team}.' : `${ORDINAL[k === withPlayers.length - 1 && k > 0 ? 2 : Math.min(k, 1)]} {team}.`, { team: lower(t.name) });
@@ -333,8 +335,8 @@ export async function runFinal(ctx, ledger) {
   publish({ phase: 'final-recap', lines: lines.map((l) => ({ title: l.round.title, best: l.best.n, worst: l.worst?.n || '' })) });
   stage.innerHTML = `<div class="f-recap">${lines.map((l) => `<div class="f-line">
       <span class="f-round">${ROUND_ICON[l.round.id] || ''} ${esc(l.round.title)}</span>
-      <span class="f-best" style="--c:${TEAMS[l.best.t].color}">🏅 ${monoHtml(ctx, l.best.pid, 'cheer', TEAMS[l.best.t].color)}<b>${esc(l.best.n)}</b> ${sign(l.best.pts)} <em>${esc(l.bestTag)}</em></span>
-      ${l.worst ? `<span class="f-worst" style="--c:${TEAMS[l.worst.t].color}">🤡 ${monoHtml(ctx, l.worst.pid, 'sad', TEAMS[l.worst.t].color)}<b>${esc(l.worst.n)}</b> ${sign(l.worst.pts)} <em>${esc(l.worstTag)}</em></span>` : '<span></span>'}
+      <span class="f-best" style="--c:${TEAMS[l.best.t].color}"><i class="f-medal">🏅</i>${monoHtml(ctx, l.best.pid, 'cheer', TEAMS[l.best.t].color)}<span class="f-txt"><b>${esc(l.best.n)}</b> ${sign(l.best.pts)} <em>${esc(l.bestTag)}</em></span></span>
+      ${l.worst ? `<span class="f-worst" style="--c:${TEAMS[l.worst.t].color}"><i class="f-medal">🤡</i>${monoHtml(ctx, l.worst.pid, 'sad', TEAMS[l.worst.t].color)}<span class="f-txt"><b>${esc(l.worst.n)}</b> ${sign(l.worst.pts)} <em>${esc(l.worstTag)}</em></span></span>` : '<span></span>'}
     </div>`).join('')}</div>`;
   for (const el of document.querySelectorAll('.f-line')) {
     gsap.from(el.querySelector('.f-round'), { x: -200, opacity: 0, duration: 0.4 });
@@ -373,7 +375,7 @@ export async function runFinal(ctx, ledger) {
     return { pos, neg };
   });
   const acc = teams.map(() => ({ v: 0 }));
-  const pctOf = (v) => `${52 * (v >= 0 ? (maxes[0] ? v / maxes[0] : 0) : maxes[1] ? -v / maxes[1] : 0)}%`;
+  const pctOf = (v) => `${100 * (v >= 0 ? (maxes[0] ? v / maxes[0] : 0) : maxes[1] ? -v / maxes[1] : 0)}%`;
   for (let r = 0; r < ledger.length; r++) {
     cols.forEach((col, ti) => {
       const v = perRound[r][ti];
