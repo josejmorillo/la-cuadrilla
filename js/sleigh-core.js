@@ -334,7 +334,7 @@ export function step(s, track, dt = CFG.dt) {
   if (s.freeze > 0) {
     s.freeze -= dt;
     if (s.freeze > 0) return null;
-    s.p = safeY(track, s.p);
+    s.p = respawnP(s.p);
     const f = track.frame(s.p);
     s.x = f.x;
     s.y = f.y;
@@ -420,8 +420,13 @@ export function step(s, track, dt = CFG.dt) {
   return ev;
 }
 
-// Punto de reaparición tras un choque: pasado el obstáculo con el que chocó y con hueco despejado delante
-// (sin nada en los 9 m siguientes), para no volver a estamparse nada más aparecer.
+// Punto de reaparición tras un choque o una caída: un pelín por detrás de donde fue (nunca por delante, que
+// sería premiar el choque). Vuelve en el centro del camino y fantasma (CFG.ghost): atraviesa el obstáculo y
+// la inmunidad no se acaba mientras siga encima de él.
+export const RESPAWN_BACK = 1.5; // m por detrás del punto del choque
+export const respawnP = (p) => Math.max(0, p - RESPAWN_BACK);
+
+// (antes) Punto pasado el obstáculo con hueco despejado delante: adelantaba hasta ~10 m al que chocaba.
 export function safeY(track, y) {
   let at = y;
   for (let k = 0; k < 6; k++) {

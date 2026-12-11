@@ -196,8 +196,11 @@ export async function roundSleigh(ctx) {
     if (want) startFart(T, r); else stopFart(r);
   }
 
+  const DEBUG = new URLSearchParams(location.search).has('debug'); // ?debug: choques y reapariciones en consola
   function onEvent(T, ev) {
     const name = T.team.name;
+    if (DEBUG && ev.type === 'crash') { T.dbgCrash = ev; console.log(`[renos] ${name} choca (${ev.kind}${ev.e ? ` ${ev.e}` : ''}) en p=${ev.p.toFixed(1)} d=${ev.d.toFixed(1)}`); }
+    if (DEBUG && ev.type === 'respawn') console.log(`[renos] ${name} reaparece en p=${T.s.p.toFixed(1)} (cayó en ${T.dbgCrash?.p.toFixed(1)}, Δ=${(T.s.p - (T.dbgCrash?.p ?? 0)).toFixed(1)} m)`);
     if (ev.type === 'crash') {
       T.shake = 1;
       T.boom = 1;
@@ -220,8 +223,8 @@ export async function roundSleigh(ctx) {
   }
 
   // Choques entre trineos de distintos equipos: rebote elástico (no cuenta como choque, pero empuja hacia el borde…)
-  // Distancia de choque con margen para los renos del borde: así los trineos no se montan uno encima de otro.
-  const BUMP_R = CFG.r + 1.1; // ~4,8 m entre centros: renos y nombres de dos trineos no se pisan
+  // Chocan los discos de los trineos (lo de color), no los renos ni los nombres de alrededor.
+  const BUMP_R = CFG.r;
   function bumps() {
     for (let i = 0; i < teams.length; i++) for (let j = i + 1; j < teams.length; j++) {
       const A = teams[i].s;
@@ -242,10 +245,11 @@ export async function roundSleigh(ctx) {
       const imp = -rel * 0.9 + CFG.bumpKick; // rebote + empujón extra: el golpe se nota
       A.vx -= nx * imp; A.vy -= ny * imp;
       B.vx += nx * imp; B.vy += ny * imp;
-      if (performance.now() - (bumpAt || 0) > 400) { bumpAt = performance.now(); sfx.pop(); teams[i].shake = teams[j].shake = 0.4; }
+      if (performance.now() - (bumpAt || 0) > 400) { bumpAt = performance.now(); sfx.pop(); teams[i].shake = teams[j].shake = 0.4; if (DEBUG) console.log(`[renos] choque entre trineos a ${d.toFixed(2)} m (discos: ${(2 * CFG.r).toFixed(1)} m)`); }
     }
   }
   let bumpAt = 0;
+  if (DEBUG) window.__lcSleighDbg = { teams, track, CFG }; // para depurar desde la consola
 
   function physics(dt) {
     simT += dt;
@@ -275,6 +279,9 @@ export async function roundSleigh(ctx) {
         T.hist.push({ x: T.s.x, y: T.s.y, vx: T.s.vx, vy: T.s.vy, p: T.s.p, d: T.s.d });
         if (T.hist.length > 60) T.hist.shift();
       }
+      // el fantasma que reaparece encima de un rival no se vuelve sólido hasta separarse (si no, salen despedidos los dos)
+      if (T.s.ghost > 0 && T.s.ghost < 0.3 && teams.some((o) => o !== T && (o.s.status === 'play' || o.s.status === 'ready') && o.s.freeze <= 0
+        && Math.hypot(o.s.x - T.s.x, o.s.y - T.s.y) < BUMP_R * 2 + 0.3)) { if (DEBUG && !T.dbgHold) console.log(`[renos] ${T.team.name} sigue fantasma: está encima de un rival`); T.dbgHold = 1; T.s.ghost = 0.3; } else if (T.s.ghost <= 0) T.dbgHold = 0;
       const ev = step(T.s, track, dt);
       if (ev) onEvent(T, ev);
       for (const p of T.puffs) { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.96; p.vy *= 0.96; p.life -= dt * 1.2; }
