@@ -27,7 +27,7 @@ const net = await createNet();
 const room = (P.get('room') || roomCode()).toUpperCase();
 const base = `rooms/${room}`;
 
-let settings = { teams: 2, seconds: 10, voice: true, rounds: { quiz: true, draw: true, music: true, sleigh: true }, drawSecs: 60, drawTurns: 0, quizCount: 12, musicLevel: 'normal', sleighLevel: 'normal' }; // drawTurns: dibujos por equipo (0 = todos)
+let settings = { teams: 2, seconds: 6, voice: true, rounds: { quiz: true, draw: true, music: true, sleigh: true }, drawSecs: 45, drawTurns: 0, quizCount: 12, musicLevel: 'normal', sleighLevel: 'normal' }; // drawTurns: dibujos por equipo (0 = todos)
 let customPhrases = [];
 let players = {};
 let questions = []; // las de la PRÓXIMA partida (elegidas en el lobby para poder precalentar la voz)
@@ -792,7 +792,7 @@ function revealAnimation(correct, answers, results) {
   // Puntos de cada uno: +10 acierto (+5 el más rápido) · −5 fallo. De vez en cuando, una pulla al que resta.
   const shown = scored.slice(0, 9);
   const loser = shown.filter((r) => r.pts < 0);
-  const joke = loser.length ? maybeJoke(loser[Math.floor(Math.random() * loser.length)].n) : null;
+  const joke = loser.length && !settings.voice ? maybeJoke(loser[Math.floor(Math.random() * loser.length)].n) : null;
   $('#fastest').innerHTML = (shown.length ? '<h4>🧮 Puntos</h4>' : '<h4 class="nobody">Nadie ha contestado 🙈</h4>')
     + shown.map((r) => `<div class="fast-row ${r.pts < 0 ? 'neg' : ''}" style="--c:${TEAMS[r.t].color}"><b>${r.fast ? '⚡' : r.ok ? '✔' : '✗'}</b><span>${esc(r.n)}</span><em>${r.ok ? fmtMs(r.ms) : ''}</em><i>${sign(r.pts)}</i></div>`).join('')
     + (scored.length > shown.length ? `<div class="fast-more">y ${scored.length - shown.length} más…</div>` : '')

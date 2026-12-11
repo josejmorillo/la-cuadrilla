@@ -5,6 +5,7 @@
 import { TEAMS, esc } from './common.js';
 import { songFor, buildChart, assignParts, instById, createClock, beatAt, beatMs, songEndMs, judge, judgeTap, calibrate, teamPoints, playerPoints, verdict, WIN } from './music-core.js';
 import { createMusicAudio } from './music-audio.js';
+import { stopVoice } from './voice.js';
 import { musicAwards, musicTeamJoke, replayJoke, tapLabel, TUTORIAL } from './jokes-music.js';
 
 let audio = null;
@@ -107,15 +108,19 @@ export async function roundMusic(ctx) {
       $('#musicOver').className = 'music-over';
       $('#musicLyric').textContent = '🔁 ASÍ HABÉIS SONADO';
       $('#musicJoke').innerHTML = '';
+      // Espacio: se salta la repetición (corta la voz y la música) y pasa al veredicto
+      let skipReplay = false;
+      let onSkip = () => {};
+      ctx.setSkip(() => { ctx.setSkip(null); skipReplay = true; stopVoice(); onSkip(); });
       ctx.showJoke('#musicJoke', [rj]);
-      await sleep(3000);
+      await Promise.race([sleep(3000), new Promise((r) => { onSkip = r; })]);
       $('#musicJoke').innerHTML = '';
       const byInst = {};
       rows.forEach((r) => { (byInst[r.inst] ||= []).push(...fixed[r.id]); });
       const from = song.replayFrom;
       const lead = 600;
       const rStart = clock.now() + lead;
-      const replay = audio.playSong(song, lead, { fromBeat: from, melody: 0.75, taps: byInst });
+      const replay = skipReplay ? { stop() {} } : audio.playSong(song, lead, { fromBeat: from, melody: 0.75, taps: byInst });
       const flashed = Object.fromEntries(rows.map((r) => [r.id, 0]));
       await loop(() => {
         const t = clock.now() - rStart + beatAt(song, from);
@@ -129,9 +134,10 @@ export async function roundMusic(ctx) {
           }
         }
         lanes.draw(t, fixed, { replay: true });
-        return t > songEndMs(song) + 600 || !isRunning();
+        return t > songEndMs(song) + 600 || !isRunning() || skipReplay;
       });
       replay.stop();
+      ctx.setSkip(null);
       if (!isRunning()) return;
 
       // 5) veredicto

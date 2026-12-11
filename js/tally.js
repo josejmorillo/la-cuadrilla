@@ -207,7 +207,7 @@ export const tallyWords = () => [...new Set([...Object.values(TOP).flat(), ...WO
 //     y, al acabar, el mejor y el peor dichos en voz alta.
 //  2) "Veamos los puntos de esta ronda": cada equipo sube su barra por turnos con su total; redoble y ganador.
 //  3) Cómo queda la general.
-// Los datos salen también escritos (#tSay) por si no hay voz; los chistes, solo de viva voz (sin voz, no hay).
+// Con voz, nada escrito: lo dice el presentador. Sin voz, los datos salen escritos (#tSay) y los chistes no salen.
 // Espacio mientras habla: "Vale, me callo" (ver hush()).
 export const spokenPts = (v) => (v === 1 ? 'un punto' : v === -1 ? 'menos un punto' : v < 0 ? `menos ${-v} puntos` : `${v} puntos`);
 const ORDINAL = ['Empezamos por', 'Ahora,', 'Y por último,'];
@@ -233,14 +233,14 @@ export async function runTally(ctx, round, roundNo) {
   $('#tHint').innerHTML = '';
   const stage = $('#tStage');
   const h = hush(ctx);
-  // El presentador dice la frase (los datos, también escritos); espera a que acabe, con tope por si la voz se
-  // cuelga. joke: solo de viva voz, y nada si ya le han mandado callar.
+  // El presentador dice la frase; espera a que acabe, con tope por si la voz se cuelga. Sin voz, los datos se
+  // escriben (#tSay). joke: solo de viva voz, y nada si ya le han mandado callar.
   const say = async (text, { joke = false } = {}) => {
     if (h.cut || (joke && h.hushed)) return;
     await h.quiet; // que termine el "Vale, me callo"
     if (h.cut) return;
     const el = $('#tSay');
-    if (el && !joke) { el.textContent = text; gsap.fromTo(el, { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.3 }); }
+    if (el && !joke && !settings.voice) { el.textContent = text; gsap.fromTo(el, { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.3 }); }
     const talking = ctx.speak(text);
     if (!talking && joke) return;
     const cap = sleep(Math.min(9000, 1500 + text.length * 75));
