@@ -23,7 +23,11 @@
     { "about": "Marta", "q": "¿Cómo se llamaba el primer perro que tuvo Marta?", "options": ["Nunca ha tenido perro", "Leo", "Óscar", "Toby"], "correct": 0 },
     { "about": "Javi", "q": "¿Dónde fue el primer trabajo de Javi?", "options": ["Azafato en un museo", "Telepizza", "Canal 47", "Repartidor de propaganda en buzones"], "correct": 0 },
     { "about": "Oscar", "q": "¿Cuál de estos es un secreto de Óscar?", "options": ["Come chuches a escondidas", "Hizo el casting de MasterChef pero no le cogieron", "Se come un ajo crudo todas las mañanas", "Ve telenovelas turcas a escondidas"], "correct": 0 },
-    { "about": "Oscar", "q": "¿Qué hizo Óscar para cortar con una chavala?", "options": ["Viajar en coche hasta Valladolid", "Mandarle una carta por correo certificado", "Dejarle un mensaje en el contestador", "Pedirle a un amigo que se lo dijera"], "correct": 0 }
+    { "about": "Oscar", "q": "¿Qué hizo Óscar para cortar con una chavala?", "options": ["Viajar en coche hasta Valladolid", "Mandarle una carta por correo certificado", "Dejarle un mensaje en el contestador", "Pedirle a un amigo que se lo dijera"], "correct": 0 },
+    { "about": "Lora", "q": "¿Cómo se llama la empresa en la que trabaja Lora?", "options": ["Aercal", "Argal", "ArMamaero", "Aeroespecial"], "correct": 0 },
+    { "about": "Jose", "q": "¿Cómo se llama la empresa en la que trabaja Jose?", "options": ["Sopra Steria", "Everis", "NTT Data", "Pascual"], "correct": 0 },
+    { "about": "Jose", "q": "¿Cuántos días a la semana va Jose a la oficina?", "options": ["Ninguno", "2 días", "3 días", "Capullo"], "correct": 0 },
+    { "about": "Lora", "q": "¿Qué quería ser Lora desde chiquitito?", "options": ["Profe de Educación Física", "Der Betis", "Torero", "Cocinero"], "correct": 0 }
   ],
   "frases": []
 }

@@ -558,8 +558,8 @@ async function pauseForSpace(next) {
 }
 
 async function roundQuiz() {
-  if (FAST === 1) markPlayed(questions);
   for (let i = 0; i < questions.length && running && !skipRound; i++) {
+    if (FAST === 1) markPlayed([questions[i]]); // al lanzarla: cuenta aunque la partida se corte
     await playQuestion(i);
     if (!running || skipRound) return;
     if ((i + 1) % BOARD_EVERY === 0 && i < questions.length - 1) await showBoard(false); // tras la última, el recuento
