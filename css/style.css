@@ -535,20 +535,28 @@ body.pad {
 .t-total { display: flex; align-items: baseline; gap: .6em; font-weight: 800; }
 .t-total small { font-size: clamp(.8rem, 1.4vw, 1.3rem); opacity: .75; }
 .t-total b { font-family: var(--display); font-weight: 400; color: var(--c); font-size: clamp(2.4rem, 6vw, 6rem); text-shadow: 5px 5px 0 var(--ink); display: inline-block; }
+.t-say { min-height: 2.6em; max-width: min(90vw, 1300px); text-align: center; font-weight: 800; font-size: clamp(1rem, 2.1vw, 2rem); color: var(--cream); margin: 0; }
 .t-cmp { font-family: var(--display); font-weight: 400; color: var(--gold); font-size: clamp(1.4rem, 3.4vw, 3.4rem); text-shadow: 4px 4px 0 var(--velvet); text-align: center; }
 .t-bars { flex: 1; width: 100%; min-height: 0; display: flex; justify-content: center; align-items: flex-end; gap: 5vw; padding-top: 2vh; }
 .t-col { width: 16vw; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
 .t-col .crown { font-size: 6vh; height: 7vh; }
 .t-col .num { font-family: var(--display); font-size: clamp(2rem, 5vw, 5.5rem); color: var(--cream); text-shadow: 4px 4px 0 var(--ink); }
-.t-col .bar { width: 100%; background: var(--c); border: 5px solid var(--ink); border-bottom: 0; border-radius: 16px 16px 0 0; box-shadow: 8px 0 0 var(--ink); display: flex; justify-content: center; padding-top: 1vh; font-size: 5vh; }
+.t-col .plot { flex: 1; width: 100%; min-height: 0; display: flex; flex-direction: column; max-height: 62vh; }
+.t-col .pos { display: flex; flex-direction: column-reverse; justify-content: flex-start; align-items: center; min-height: 0; }
+.t-col .neg { display: flex; flex-direction: column; align-items: center; min-height: 0; }
+.t-col .zero { height: 6px; width: 120%; margin-left: -10%; background: var(--cream); border-radius: 3px; flex: none; }
+.t-col .seg { width: 100%; flex: none; background: var(--c); border: 5px solid var(--ink); border-bottom: 0; border-radius: 14px 14px 0 0; box-shadow: 8px 0 0 var(--ink);
+  display: flex; align-items: center; justify-content: center; overflow: hidden; min-height: 0; }
+.t-col .seg.neg { background: #3a1416; border: 5px solid #ff5964; border-top: 0; border-radius: 0 0 14px 14px; }
+.t-col .seg span { font-family: var(--display); color: var(--ink); font-size: clamp(.8rem, 1.5vw, 1.5rem); white-space: nowrap; }
+.t-col .seg.neg span { color: #ff8a8f; }
+.t-col.win .seg:not(.neg) { box-shadow: 8px 0 0 var(--ink), 0 0 0 6px var(--gold); }
 .t-col .name { font-family: var(--display); color: var(--c); font-size: clamp(.9rem, 1.6vw, 1.9rem); margin-top: 1.2vh; white-space: nowrap; }
 .t-col .acc { font-weight: 800; opacity: .8; font-size: clamp(.8rem, 1.3vw, 1.3rem); }
-.f-stack .t-col .stack { width: 100%; display: flex; flex-direction: column-reverse; flex: 0 1 auto; height: 80%; justify-content: flex-start; }
-.f-stack .seg { width: 100%; background: var(--c); border: 4px solid var(--ink); border-bottom-width: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; min-height: 0; }
-.f-stack .seg:nth-child(even) { filter: brightness(.82); }
-.f-stack .seg span { font-family: var(--display); color: var(--ink); font-size: clamp(.8rem, 1.5vw, 1.5rem); white-space: nowrap; }
-.f-stack .seg.neg { height: auto !important; background: #3a1416; border-color: #ff5964; }
-.f-stack .seg.neg span { color: #ff8a8f; }
+.f-stack { flex: 1; width: 100%; min-height: 0; display: flex; }
+.f-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: .4vh .4vw; margin-top: .8vh; min-height: 2.2em; }
+.f-chip { font-family: var(--display); font-size: clamp(.7rem, 1.2vw, 1.25rem); background: var(--c); color: var(--ink); border: 3px solid var(--ink); border-radius: 8px; padding: .1em .45em; white-space: nowrap; }
+.f-chip.neg { background: #3a1416; color: #ff8a8f; border-color: #ff5964; }
 .f-recap { width: min(92vw, 1400px); display: flex; flex-direction: column; gap: 2.2vh; }
 .f-line { display: grid; grid-template-columns: 1.1fr 1.3fr 1.3fr; gap: 1.5vw; align-items: center; }
 .f-round { font-family: var(--display); color: var(--gold); font-size: clamp(1rem, 2vw, 2rem); }
@@ -597,4 +605,3 @@ body.pad {
 #final .fs.lose .fs-step small { font-size: clamp(.8rem, 1.4vw, 1.4rem); }
 .f-recap { width: 100%; padding: 0 1vw; box-sizing: border-box; }
 .f-line { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1.3fr); }
-.f-stack .stack .num { align-self: center; }

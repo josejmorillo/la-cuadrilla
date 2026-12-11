@@ -442,7 +442,8 @@ function render() {
       const r = rows.find((x) => x.pid === pid);
       const tot = Object.values(state.totals || {});
       const sg = (v) => `${v > 0 ? '+' : ''}${v}`;
-      const list = TEAMS.slice(0, tot.length).map((t, ti) => `<span class="sum-row ${ti === me.team ? 'me' : ''}" style="--c:${t.color}">${t.emoji} <b>${esc(t.name)}</b> · ${sg(tot[ti])}</span>`).join('');
+      const list = tot.length ? TEAMS.slice(0, tot.length).map((t, ti) => `<span class="sum-row ${ti === me.team ? 'me' : ''}" style="--c:${t.color}">${Object.values(state.winners || {}).includes(ti) ? '👑' : t.emoji} <b>${esc(t.name)}</b> · ${sg(tot[ti])}</span>`).join('')
+        : '<span class="sum-row">📺 El presentador está repartiendo… mira la pantalla</span>'; // totales: solo cuando se anuncian
       return r ? msg(r.pts > 0 ? '🎉' : r.pts < 0 ? '🫣' : '😐', `${sg(r.pts)} · ${esc(r.tag || '')}`, `Tus puntos en ${esc(state.title)}<span class="sum-list">${list}</span>`)
         : msg('🧮', 'Recuento', `<span class="sum-list">${list}</span>`);
     }

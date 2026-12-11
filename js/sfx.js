@@ -81,7 +81,8 @@ function browserSpeak(text) {
 
 // text: frase o lista de frases (se dicen seguidas). Corta lo que se estuviera diciendo.
 // Con ElevenLabs configurado (panel 🎙️ de la pantalla) usa la voz expresiva; si no, la del navegador.
+// Devuelve una promesa que se cumple al acabar de hablar (undefined si la voz está desactivada).
 export function speak(text, enabled = true) {
-  if (!enabled) return;
-  speakParts(text, browserSpeak);
+  if (!enabled) return undefined;
+  return speakParts(text, browserSpeak);
 }

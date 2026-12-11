@@ -15,7 +15,8 @@ export async function roundMusic(ctx) {
   const { net, base, publish, $, show, wait, sleep, speak, sfx, intro, activePlayers, isRunning } = ctx;
   const gsap = window.gsap;
   const fast = ctx.FAST < 1;
-  const song = songFor(fast);
+  const level = ctx.settings.musicLevel === 'hard' ? 'hard' : 'normal'; // lobby: 🎚️ normal | difícil
+  const song = songFor(fast, level);
   const clock = createClock(net);
   audio ??= createMusicAudio({ song: true }); // precarga canción + percusión durante el tutorial
   audio.resume();
@@ -34,18 +35,18 @@ export async function roundMusic(ctx) {
       const parts = assignParts(ids);
       const names = Object.fromEntries(members.map(([id, p]) => [id, p.name]));
       const turnId = `m${Date.now().toString(36)}${ti}`;
-      const common = { team: ti, turnId, parts, names, title: song.title, fast };
+      const common = { team: ti, turnId, parts, names, title: song.title, fast, level };
       const rows = members.map(([id, p]) => ({ id, name: p.name, inst: parts[id], chart: buildChart(song, parts[id]) }));
 
       // 1) presentación de la orquesta
       publish({ phase: 'music-ready', ...common });
       show('music');
       ctx.renderMiniScores('#musicScores');
-      $('#musicTeam').innerHTML = `<span class="chip" style="--c:${team.color}">${team.emoji} ${esc(team.name)}</span> <span class="turn-n">🎵 ${esc(song.title)}</span>`;
+      $('#musicTeam').innerHTML = `<span class="chip" style="--c:${team.color}">${team.emoji} ${esc(team.name)}</span> <span class="turn-n">🎵 ${esc(song.title)}${song.hard ? ' · 🔥 DIFÍCIL' : ''}</span>`;
       $('#musicLyric').textContent = '';
       $('#musicJoke').innerHTML = '';
       $('#musicOver').className = 'music-over';
-      $('#musicInfo').innerHTML = `📱 El móvil es vuestro instrumento · 👀 las bolas, aquí<br>1️⃣ <b>${song.warm} golpes de prueba todos juntos</b>: sincronizan los móviles (no puntúan) &nbsp; 2️⃣ Cada uno lo suyo &nbsp; 🌟 = <b>¡TODOS!</b>`;
+      $('#musicInfo').innerHTML = `📱 El móvil es vuestro instrumento · 👀 las bolas, aquí<br>1️⃣ <b>${song.warm} golpes de prueba todos juntos</b>: sincronizan los móviles (no puntúan) &nbsp; 2️⃣ Cada uno lo suyo &nbsp; 🌟 = <b>¡TODOS!</b>${song.hard ? '<br>🔥 <b>Nivel difícil</b>: más rápida, ritmos a contratiempo y menos margen' : ''}`;
       $('#musicInfo').classList.add('on');
       const lanes = createLanes($('#musicLanes'), rows, team.color, song);
       lanes.draw(-beatAt(song, 0), {});
@@ -335,7 +336,7 @@ function createLanes(canvas, rows, color, song) {
         // aro: se llena cuanto más cerca está la próxima nota
         let near = Infinity;
         for (const n of r.chart) if (Math.abs(n.t - t) < Math.abs(near)) near = n.t - t;
-        const glow = Math.max(0, 1 - Math.abs(near) / (WIN.good * 1.6));
+        const glow = Math.max(0, 1 - Math.abs(near) / ((song.win || WIN).good * 1.6));
         const RR = R * 1.3;
         g.beginPath(); g.arc(hx, cy, RR, 0, Math.PI * 2);
         g.fillStyle = `rgba(255,201,60,${0.08 + 0.5 * glow})`; g.fill();

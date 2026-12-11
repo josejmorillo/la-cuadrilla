@@ -6,7 +6,7 @@
 // puntúa. Móviles → rooms/R/sleigh/<turnId>/<pid>/k<n> = { on: 0|1, ms: ms de pedo acumulados }.
 // Monta su propio HTML y CSS para no tocar screen.html más que para el checkbox.
 import { TEAMS, esc, shuffle } from './common.js';
-import { CFG, serverClock, makeTrack, makeSleigh, assignReindeer, step, applyThrust, pushStrength, pushVec, gasTick, sleighPoints, pilotWish, pushGain, mulberry32, clamp } from './sleigh-core.js';
+import { CFG, serverClock, makeTrack, makeSleigh, resetSleigh, assignReindeer, step, applyThrust, pushStrength, pushVec, gasTick, sleighPoints, pilotWish, pushGain, mulberry32, clamp } from './sleigh-core.js';
 import { createFartAudio, toneOf } from './sleigh-audio.js';
 import { sleighTutorial, sleighGo, crashLine, doneLine, sleighFinalLine, sleighAwards } from './jokes-sleigh.js';
 
@@ -73,7 +73,8 @@ export async function roundSleigh(ctx) {
   audio.resume();
 
   const seed = (Math.random() * 1e9) | 0;
-  const track = makeTrack(seed, fast);
+  const level = ctx.settings.sleighLevel === 'hard' ? 'hard' : 'normal'; // lobby: 🏔️ normal | difícil (horquillas)
+  const track = makeTrack(seed, fast, level);
   const turnId = `s${Date.now().toString(36)}`;
   const rnd = Math.random;
 
@@ -201,7 +202,7 @@ export async function roundSleigh(ctx) {
       T.shake = 1;
       T.boom = 1;
       T.fallKind = ev.kind;
-      T.fallSide = Math.sign(ev.x - track.center(ev.y)) || 1;
+      T.fallSide = Math.sign(ev.d) || 1;
       T.rd.forEach(stopFart);
       audio.crash({ pan: pan(T.i) });
       if (T.lastFart && T.s.t - T.lastFart.t < 1.2) T.blame[T.lastFart.pid] = (T.blame[T.lastFart.pid] || 0) + 1;
@@ -250,9 +251,9 @@ export async function roundSleigh(ctx) {
     simT += dt;
     // rebufo: cuanto más lejos del líder, más acelera (solo con varios equipos en carrera)
     const racing = teams.filter((T) => T.s.status === 'play');
-    const top = Math.max(0, ...racing.map((T) => T.s.y));
+    const top = Math.max(0, ...racing.map((T) => T.s.p));
     for (const T of teams) {
-      T.s.boost = teams.length > 1 && T.s.status === 'play' ? 1 + Math.min(CFG.catchup.max, (top - T.s.y) / CFG.catchup.per) : 1;
+      T.s.boost = teams.length > 1 && T.s.status === 'play' ? 1 + Math.min(CFG.catchup.max, (top - T.s.p) / CFG.catchup.per) : 1;
     }
     for (const T of teams) {
       const live = T.s.status === 'play' || T.s.status === 'ready';
@@ -271,7 +272,7 @@ export async function roundSleigh(ctx) {
         r.glow = r.on ? 1 : Math.max(0, r.glow - dt * 3);
       }
       if (T.s.status === 'play') {
-        T.hist.push({ x: T.s.x, y: T.s.y, vx: T.s.vx, vy: T.s.vy });
+        T.hist.push({ x: T.s.x, y: T.s.y, vx: T.s.vx, vy: T.s.vy, p: T.s.p, d: T.s.d });
         if (T.hist.length > 60) T.hist.shift();
       }
       const ev = step(T.s, track, dt);
@@ -368,7 +369,8 @@ export async function roundSleigh(ctx) {
   const short = (n) => (n.length > 8 ? `${n.slice(0, 7)}…` : n);
 
   // Escala común a vista compartida y columnas (al cambiar de modo no hay zoom)
-  const scaleFor = () => Math.min(W / teams.length / 21, (H - HUD_H) / 24);
+  // (difícil: algo más lejos, para ver la horquilla que viene)
+  const scaleFor = () => Math.min(W / teams.length / 21, (H - HUD_H) / 24) * (track.hard ? 0.72 : 1);
   const cams = {};
 
   // Vista del mundo en [x0, x0+w] centrada en focusY; pinta los trineos de `who`.
@@ -379,23 +381,56 @@ export async function roundSleigh(ctx) {
     const scale = scaleFor();
     const top = HUD_H;
     const vh = H - top;
-    {
+    let cam;
+    let baseY;
+    if (!track.hard) {
       const bY = top + vh * 0.76;
       const ys = who.map((T) => T.s.y);
       const lo = Math.min(...ys);
       const hi = Math.max(...ys);
       focusY = Math.min(focusY, lo + (H - bY) / scale - MARGIN); // el de detrás, por encima del borde inferior
       focusY = Math.max(focusY, hi - (bY - top) / scale + MARGIN); // el de delante, por debajo del superior
+      cam = (cams[key] ??= { x: track.center(focusY) });
+      cam.x += (track.center(focusY + 5) - cam.x) * 0.05;
+      cam.y = focusY;
+      baseY = bY;
+    } else {
+      // horquillas: la cámara sigue a los trineos en 2D, mirando un poco hacia donde va el camino
+      baseY = top + vh * 0.5;
+      let tx = 0;
+      let ty = 0;
+      for (const T of who) { const f = track.frame(T.s.p); tx += T.s.x + f.tx * 7; ty += T.s.y + f.ty * 7; }
+      tx /= who.length;
+      ty /= who.length;
+      cam = (cams[key] ??= { x: tx, y: ty });
+      cam.x += (tx - cam.x) * 0.06;
+      cam.y += (ty - cam.y) * 0.06;
+      const hw = w / 2 / scale - MARGIN;
+      const hh = vh / 2 / scale - MARGIN;
+      for (const T of who) { cam.x = clamp(cam.x, T.s.x - hw, T.s.x + hw); cam.y = clamp(cam.y, T.s.y - hh, T.s.y + hh); }
     }
-    const cam = (cams[key] ??= { x: track.center(focusY) });
-    cam.x += (track.center(focusY + 5) - cam.x) * 0.05;
     const shk = Math.max(0, ...who.map((T) => T.shake));
     const shx = shk ? (rnd() - 0.5) * 12 * shk : 0;
-    const baseY = top + vh * 0.76;
     const sx = (x) => x0 + w / 2 + (x - cam.x) * scale + shx;
-    const sy = (y) => baseY - (y - focusY) * scale;
-    const yMin = focusY - (H - baseY) / scale - 3;
-    const yMax = focusY + (baseY - top) / scale + 3;
+    const sy = (y) => baseY - (y - cam.y) * scale;
+    const yMin = cam.y - (H - baseY) / scale - 3;
+    const yMax = cam.y + (baseY - top) / scale + 3;
+    // tramo visible del camino (distancia recorrida): en el normal, las y de la vista
+    let sA = yMin;
+    let sB = yMax;
+    if (track.hard) {
+      const m = 14;
+      const xa = cam.x - w / 2 / scale - m;
+      const xb = cam.x + w / 2 / scale + m;
+      sA = Infinity;
+      sB = -Infinity;
+      for (let q = -30; q <= track.L + 40; q += 2) {
+        const f = track.frame(q);
+        if (f.x > xa && f.x < xb && f.y > yMin - m && f.y < yMax + m) { sA = Math.min(sA, q - 2); sB = Math.max(sB, q + 2); }
+      }
+    }
+    // punto del borde (side ±1) a la distancia q, separado off m hacia fuera
+    const E = (q, side, off) => { const f = track.frame(q); const k = side * (f.w + off); return [sx(f.x + f.nx * k), sy(f.y + f.ny * k)]; };
 
     g.save();
     g.beginPath();
@@ -407,80 +442,93 @@ export async function roundSleigh(ctx) {
     sky.addColorStop(1, '#040a17');
     g.fillStyle = sky;
     g.fillRect(x0, top, w, vh);
+    const par = track.hard ? cam.x * 0.5 * scale : 0;
     for (let b = Math.floor((yMin * 0.5) / 9); b <= (yMax * 0.5) / 9 + 1; b++) {
-      const cy = baseY - (b * 9 - focusY * 0.5) * scale;
-      const cx = x0 + ((hash(b, 1) * 1.6 - 0.3) * w);
+      const cy = baseY - (b * 9 - cam.y * 0.5) * scale;
+      const cx = par ? x0 + ((((hash(b, 1) * 1.6) * w - par) % (1.6 * w)) + 1.6 * w) % (1.6 * w) - 0.3 * w : x0 + ((hash(b, 1) * 1.6 - 0.3) * w);
       g.fillStyle = `rgba(200,220,255,${0.05 + hash(b, 2) * 0.07})`;
       g.beginPath();
       g.ellipse(cx, cy, scale * (4 + hash(b, 3) * 6), scale * (1 + hash(b, 4)), 0, 0, Math.PI * 2);
       g.fill();
     }
-    // pared de roca bajo la cornisa
-    const edge = (side, off) => {
-      for (let y = Math.floor(yMin); y <= yMax; y += 1) g.lineTo(sx(track.center(y) + side * (track.halfW(y) + off)), sy(y));
-    };
-    for (const side of [-1, 1]) {
-      g.beginPath();
-      edge(side, 0);
-      for (let y = Math.ceil(yMax); y >= yMin; y -= 1) g.lineTo(sx(track.center(y) + side * (track.halfW(y) + 1.6 + 0.6 * Math.sin(y * 1.3))), sy(y));
-      g.closePath();
-      g.fillStyle = '#3b4656';
-      g.fill();
-    }
-    // la cornisa nevada (el camino)
-    g.beginPath();
-    edge(-1, 0);
-    for (let y = Math.ceil(yMax); y >= yMin; y -= 1) g.lineTo(sx(track.center(y) + track.halfW(y)), sy(y));
-    g.closePath();
-    g.fillStyle = '#dcecf8';
-    g.fill();
-    g.strokeStyle = 'rgba(160,195,225,.6)';
-    g.lineWidth = 2;
-    for (let b = Math.floor(yMin / 5); b <= yMax / 5; b++) { // vetas de hielo
-      const yy = b * 5 + hash(b, 9) * 3;
-      const xx = track.center(yy) + (hash(b, 3) - 0.5) * track.halfW(yy) * 1.6;
-      g.beginPath();
-      g.moveTo(sx(xx), sy(yy));
-      g.lineTo(sx(xx + 0.5), sy(yy + 2.2));
-      g.stroke();
-    }
-    // borde: labio de nieve + carámbanos colgando hacia el vacío
-    for (const side of [-1, 1]) {
-      g.beginPath();
-      edge(side, 0);
-      g.strokeStyle = '#ffffff';
-      g.lineWidth = Math.max(4, scale * 0.45);
-      g.stroke();
-      g.fillStyle = 'rgba(190,225,255,.9)';
-      for (let y = Math.ceil(yMin / 1.5) * 1.5; y <= yMax; y += 1.5) {
-        const ex = sx(track.center(y) + side * track.halfW(y));
-        const len = (0.4 + hash(Math.round(y * 2), side + 3) * 0.9) * scale;
+    if (sA <= sB) {
+      // pared de roca bajo la cornisa
+      const edge = (side, off) => {
+        for (let y = Math.floor(sA); y <= sB; y += 1) g.lineTo(...E(y, side, off));
+      };
+      for (const side of [-1, 1]) {
         g.beginPath();
-        g.moveTo(ex, sy(y) - scale * 0.3);
-        g.lineTo(ex, sy(y) + scale * 0.3);
-        g.lineTo(ex + side * len, sy(y));
+        edge(side, 0);
+        for (let y = Math.ceil(sB); y >= sA; y -= 1) g.lineTo(...E(y, side, 1.6 + 0.6 * Math.sin(y * 1.3)));
+        g.closePath();
+        g.fillStyle = '#3b4656';
         g.fill();
+      }
+      // la cornisa nevada (el camino)
+      g.beginPath();
+      edge(-1, 0);
+      for (let y = Math.ceil(sB); y >= sA; y -= 1) g.lineTo(...E(y, 1, 0));
+      g.closePath();
+      g.fillStyle = '#dcecf8';
+      g.fill();
+      g.strokeStyle = 'rgba(160,195,225,.6)';
+      g.lineWidth = 2;
+      for (let b = Math.floor(sA / 5); b <= sB / 5; b++) { // vetas de hielo
+        const yy = b * 5 + hash(b, 9) * 3;
+        const f = track.frame(yy);
+        const dd = (hash(b, 3) - 0.5) * f.w * 1.6;
+        const px = f.x + f.nx * dd;
+        const py = f.y + f.ny * dd;
+        g.beginPath();
+        g.moveTo(sx(px), sy(py));
+        g.lineTo(sx(px + f.nx * 0.5 + f.tx * 2.2), sy(py + f.ny * 0.5 + f.ty * 2.2));
+        g.stroke();
+      }
+      // borde: labio de nieve + carámbanos colgando hacia el vacío
+      for (const side of [-1, 1]) {
+        g.beginPath();
+        edge(side, 0);
+        g.strokeStyle = '#ffffff';
+        g.lineWidth = Math.max(4, scale * 0.45);
+        g.stroke();
+        g.fillStyle = 'rgba(190,225,255,.9)';
+        for (let y = Math.ceil(sA / 1.5) * 1.5; y <= sB; y += 1.5) {
+          const f = track.frame(y);
+          const [ex, ey] = E(y, side, 0);
+          const len = (0.4 + hash(Math.round(y * 2), side + 3) * 0.9) * scale;
+          const bx = f.tx * scale * 0.3; // a lo largo del camino (en pantalla la y va al revés)
+          const by = -f.ty * scale * 0.3;
+          g.beginPath();
+          g.moveTo(ex - bx, ey - by);
+          g.lineTo(ex + bx, ey + by);
+          g.lineTo(ex + side * f.nx * len, ey - side * f.ny * len);
+          g.fill();
+        }
       }
     }
     // salida y meta
     for (const [yy, txt] of [[0, 'SALIDA'], [track.L, 'META']]) {
-      if (yy < yMin || yy > yMax) continue;
-      const a = sx(track.center(yy) - track.halfW(yy));
-      const b = sx(track.center(yy) + track.halfW(yy));
+      if (yy < sA || yy > sB) continue;
+      const f = track.frame(yy);
+      const half = f.w * scale;
       const sq = Math.max(6, scale * 0.6);
-      for (let x = a, k = 0; x < b; x += sq, k++) {
+      g.save();
+      g.translate(sx(f.x), sy(f.y));
+      g.rotate(Math.atan2(-f.ny, f.nx)); // eje x local = lateral del camino
+      for (let x = -half, k = 0; x < half; x += sq, k++) {
         g.fillStyle = k % 2 ? '#140c0c' : '#fff';
-        g.fillRect(x, sy(yy) - sq, Math.min(sq, b - x), sq);
+        g.fillRect(x, -sq, Math.min(sq, half - x), sq);
         g.fillStyle = k % 2 ? '#fff' : '#140c0c';
-        g.fillRect(x, sy(yy), Math.min(sq, b - x), sq);
+        g.fillRect(x, 0, Math.min(sq, half - x), sq);
       }
       g.font = `${Math.round(Math.max(14, scale * 1.3))}px Bungee, Impact, sans-serif`;
       g.textAlign = 'center';
       g.fillStyle = '#8e1226';
-      g.fillText(txt, (a + b) / 2, sy(yy) - sq * 1.8);
+      g.fillText(txt, 0, -sq * 1.8);
+      g.restore();
     }
     // obstáculos
-    for (const o of track.items) if (o.y > yMin && o.y < yMax) emoji(o.e, sx(o.x), sy(o.y), o.r * 2.4 * scale);
+    for (const o of track.items) if (o.p > sA && o.p < sB) emoji(o.e, sx(o.x), sy(o.y), o.r * 2.4 * scale);
     // trineos
     for (const T of who) drawSleigh(T, sx, sy, scale, now);
     g.restore();
@@ -501,7 +549,9 @@ export async function roundSleigh(ctx) {
     const falling = s.freeze > 0 && T.fallKind === 'edge';
     if (falling) {
       const f = 1 - s.freeze / CFG.crashFreeze;
-      cx += T.fallSide * f * 3 * scale;
+      const fr = track.frame(s.p); // cae hacia fuera del camino
+      cx += fr.nx * T.fallSide * f * 3 * scale;
+      cy -= fr.ny * T.fallSide * f * 3 * scale;
       k = Math.max(0.08, 1 - f * 1.1);
       th -= f * 9 * T.fallSide;
     }
@@ -594,7 +644,7 @@ export async function roundSleigh(ctx) {
       g.font = '16px sans-serif';
       g.fillText(`💥 ${s.crashes.length}`, x0 + w - 8, 26);
       const pw = w - 96;
-      const prog = clamp(s.y / track.L, 0, 1);
+      const prog = clamp(s.p / track.L, 0, 1);
       g.fillStyle = 'rgba(255,255,255,.18)';
       g.fillRect(x0 + 10, 35, pw, 8);
       g.fillStyle = T.team.color;
@@ -609,7 +659,7 @@ export async function roundSleigh(ctx) {
   // Cartel de estado final dentro de una columna
   function columnBanner(T, x0, w) {
     const s = T.s;
-    const prog = Math.round(100 * clamp(s.y / track.L, 0, 1));
+    const prog = Math.round(100 * clamp(s.p / track.L, 0, 1));
     const msg = { done: ['🏁 ¡EN META!', `${fmtT(s.finishT || 0)} · 💥 ${s.crashes.length}`, '#ffc93c'], out: ['⏱️ ¡TIEMPO!', `${prog}% del camino`, '#3fa7ff'] }[s.status];
     if (!msg) return;
     g.fillStyle = 'rgba(20,12,12,.6)';
@@ -630,12 +680,16 @@ export async function roundSleigh(ctx) {
     g.clearRect(0, 0, W, H);
     const vis = (H - HUD_H) / scaleFor();
     const ys = teams.map((T) => T.s.y);
-    const spread = Math.max(...ys) - Math.min(...ys);
     // histéresis: juntos si caben de sobra, separados si uno se escapa
     // (con margen arriba y abajo para que quepan los dos trineos enteros)
-    const fit = vis - 2 * MARGIN;
-    if (merged && spread > fit * 0.9) merged = false;
-    else if (!merged && spread < fit * 0.6) merged = true;
+    let rel;
+    if (!track.hard) rel = (Math.max(...ys) - Math.min(...ys)) / (vis - 2 * MARGIN);
+    else { // en 2D: lo que más se separe, a lo ancho o a lo alto
+      const xs = teams.map((T) => T.s.x);
+      rel = Math.max((Math.max(...xs) - Math.min(...xs)) / (W / scaleFor() - 2 * MARGIN), (Math.max(...ys) - Math.min(...ys)) / (vis - 2 * MARGIN));
+    }
+    if (merged && rel > 0.9) merged = false;
+    else if (!merged && rel < 0.6) merged = true;
     if (merged || teams.length === 1) {
       const focus = ys.reduce((a, b) => a + b, 0) / ys.length;
       drawView('all', 0, W, focus, teams, now);
@@ -687,6 +741,7 @@ export async function roundSleigh(ctx) {
     $('#slInfo').innerHTML = `<h3>🦌💨 ¡Cada uno es un reno!</h3>
       <p><b>Mantén pulsado</b> = pedo que empuja el trineo <b>al lado contrario</b> de tu reno. El trineo gira: busca tu nombre.</p>
       <p>🏁 Llegad a la meta. Cuenta el <b>tiempo</b> y cada <b>choque</b> resta.</p>
+      ${track.hard ? '<p>🏔️ <b>Nivel difícil:</b> curvas de casi 180°. ¡Frenad antes y empujad hacia dentro!</p>' : ''}
       <p class="sl-try">📱 ¡Probad vuestros pedos! (no cuenta)</p>`;
     $('#slInfo').classList.add('on');
     gsap.fromTo('#slInfo', { y: 40, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5 });
@@ -707,7 +762,8 @@ export async function roundSleigh(ctx) {
       if (!isRunning()) return;
     }
     for (const T of teams) {
-      Object.assign(T.s, { x: T.s.x0, y: 0, vx: 0, vy: 0, status: 'play', fartT: 0 });
+      resetSleigh(T.s, track);
+      Object.assign(T.s, { status: 'play', fartT: 0 });
       T.rd.forEach((r) => { stopFart(r); r.gas = 1; r.pend = 0; r.next = 0; });
       Object.keys(T.farts).forEach((k) => { T.farts[k] = 0; });
     }
@@ -719,7 +775,7 @@ export async function roundSleigh(ctx) {
 
     // 3) carrera
     const pushLive = () => net.set(`${base}/sleighLive`, Object.fromEntries(teams.map((T) => [`t${T.ti}`, {
-      c: T.s.crashes.length, p: Math.round((1000 * T.s.y) / track.L) / 1000, st: T.s.status, f: T.s.freeze > 0 ? 1 : 0, t: Math.round(T.s.t * 10) / 10,
+      c: T.s.crashes.length, p: Math.round((1000 * clamp(T.s.p, 0, track.L)) / track.L) / 1000, st: T.s.status, f: T.s.freeze > 0 ? 1 : 0, t: Math.round(T.s.t * 10) / 10,
     }])));
     live = setInterval(pushLive, 300);
     await new Promise((res) => {
@@ -746,7 +802,7 @@ export async function roundSleigh(ctx) {
       const each = sleighPoints(T.s, track, T.s.status === 'done' && T.s.finishT === firstT && teams.length > 1);
       T.members.forEach((m) => { ctx.joinRound(m.pid); ctx.award(m.pid, each, T.s.status === 'done' ? 'ok' : '', null); });
       const pts = T.members.length * each - T.s.crashes.length * CFG.crashPenalty;
-      results[`t${T.ti}`] = { ti: T.ti, pts, st: T.s.status, pct: Math.round(100 * clamp(T.s.y / track.L, 0, 1)), time: T.s.finishT ? Math.round(T.s.finishT * 10) / 10 : null, crashes: T.s.crashes.length };
+      results[`t${T.ti}`] = { ti: T.ti, pts, st: T.s.status, pct: Math.round(100 * clamp(T.s.p / track.L, 0, 1)), time: T.s.finishT ? Math.round(T.s.finishT * 10) / 10 : null, crashes: T.s.crashes.length };
       for (const [pid, sec] of Object.entries(T.farts)) farts[pid] = Math.round(sec * 10) / 10;
       sleighAwards(T.members, farts, T.blame).forEach((a) => awards.push({ ...a, ti: T.ti }));
     }

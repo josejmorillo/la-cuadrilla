@@ -26,7 +26,7 @@ const net = await createNet();
 const room = (P.get('room') || roomCode()).toUpperCase();
 const base = `rooms/${room}`;
 
-let settings = { teams: 2, seconds: 10, voice: true, rounds: { quiz: true, draw: true, music: true, sleigh: true }, drawSecs: 60, drawTurns: 0, quizCount: 12 }; // drawTurns: dibujos por equipo (0 = todos)
+let settings = { teams: 2, seconds: 10, voice: true, rounds: { quiz: true, draw: true, music: true, sleigh: true }, drawSecs: 60, drawTurns: 0, quizCount: 12, musicLevel: 'normal', sleighLevel: 'normal' }; // drawTurns: dibujos por equipo (0 = todos)
 let customPhrases = [];
 let players = {};
 let questions = []; // las de la PRÓXIMA partida (elegidas en el lobby para poder precalentar la voz)
@@ -342,6 +342,13 @@ async function initLobby() {
     if (n === undefined) return;
     if (n === '0') bots.clear(); else bots.fill(Number(n));
   });
+  // Dificultad de orquesta y renos: normal | difícil (se recuerda en este portátil). También ?nivel=dificil
+  for (const k of ['musicLevel', 'sleighLevel']) {
+    const sel = $(`#${k}`);
+    settings[k] = P.get('nivel') === 'dificil' ? 'hard' : localStorage.getItem(`lc.${k}`) === 'hard' ? 'hard' : 'normal';
+    sel.value = settings[k];
+    sel.onchange = (e) => { settings[k] = e.target.value; localStorage.setItem(`lc.${k}`, e.target.value); };
+  }
   $('#drawSecs').onchange = (e) => { settings.drawSecs = Number(e.target.value); };
   $('#drawTurns').onchange = (e) => { settings.drawTurns = Number(e.target.value); };
   $('#qfile').onchange = async (e) => {
@@ -487,7 +494,19 @@ const drawCtx = {
   showJoke: (sel, jokes) => showJoke(sel, jokes),
   get phrases() { return customPhrases; },
 };
-const tallyCtx = { $, show, publish, sleep, sfx, settings, FAST, get scores() { return scores; }, speak: (t) => speak(t, settings.voice) };
+const tallyCtx = {
+  $, show, publish, sleep, sfx, settings, FAST, get scores() { return scores; },
+  speak: (t) => speak(t, settings.voice), // → promesa (se cumple al acabar de hablar)
+  waitSpace: (what) => waitSpace(what),
+};
+// Pausa del recuento hasta que el presentador pulse Espacio (en los tests sigue solo).
+async function waitSpace(what = 'seguir') {
+  $('#tHint').innerHTML = `⏸️ Pulsa <b>ESPACIO</b> para ${esc(what)}`;
+  gsap.fromTo('#tHint', { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.4 });
+  if (FAST < 1) await sleep(1500);
+  else await new Promise((res) => { skipFn = () => { skipFn = null; res(); }; });
+  $('#tHint').innerHTML = '';
+}
 
 // Cortinilla. big = anuncio "a bombo y platillo" de una ronda nueva; color = turno de equipo.
 async function intro(kicker, title, { big = false, color = null } = {}) {

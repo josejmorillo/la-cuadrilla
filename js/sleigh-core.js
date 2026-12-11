@@ -63,7 +63,11 @@ export const OBST = [
 export const TRACK = { waves: [{ A: 8, P: 150 }, { A: 4, P: 70 }, { A: 1, P: 35 }], trees: true };
 
 // Mismo recorrido para todos los equipos (misma semilla): carrera justa.
-export function makeTrack(seed = 1, fast = false) {
+// level 'hard': curvas de casi 180° (horquillas de puerto de montaña), ver makeHardTrack.
+// Todos los recorridos dan la misma API: frame(p) (punto, dirección cuesta abajo T, lateral N y semiancho a la
+// distancia recorrida p), locate(x, y, pista) → { p, d } (distancia recorrida y desvío lateral) y ang(p).
+export function makeTrack(seed = 1, fast = false, level = 'normal') {
+  if (level === 'hard') return makeHardTrack(seed, fast);
   const rnd = mulberry32(seed);
   const L = fast ? 150 : 460;
   const waves = TRACK.waves.map((w) => ({ ...w, ph: rnd() * Math.PI * 2 }));
@@ -90,16 +94,128 @@ export function makeTrack(seed = 1, fast = false) {
         const o = pick();
         // sesgo al centro: obliga a esquivar en vez de ir siempre por el medio
         const u = (rnd() + rnd()) / 2 - 0.5;
-        objs.push({ x: c + u * 2 * (w - 1.5), y: y + (i ? rnd() * 3 - 1.5 : 0), r: o.r, e: o.e });
+        const oy = y + (i ? rnd() * 3 - 1.5 : 0);
+        objs.push({ x: c + u * 2 * (w - 1.5), y: oy, p: oy, r: o.r, e: o.e });
       }
       // huecos útiles: lejos del borde (si el hueco está pegado al borde de una curva, es una trampa)
       const band = w - 3;
       const gaps = freeGaps(c, w, objs).map(([a, b]) => [Math.max(a, c - band), Math.min(b, c + band)]).filter(([a, b]) => b - a >= 1.6);
-      if (gaps.length) row = { y, objs, gaps };
+      if (gaps.length) row = { y, p: y, objs, gaps };
     }
     if (row && TRACK.trees) { rows.push(row); items.push(...row.objs); }
   }
-  return { seed, L, center, halfW, rows, items, fast };
+  // recorrido normal: la distancia recorrida es la y y el lateral, la x (vista cenital sin girar)
+  const frame = (p) => ({ x: center(p), y: p, tx: 0, ty: 1, nx: 1, ny: 0, w: halfW(p) });
+  const locate = (x, y) => ({ p: y, d: x - center(y) });
+  return { seed, L, center, halfW, rows, items, fast, hard: false, frame, locate, ang: () => 0, curv: () => 0 };
+}
+
+// ---------- recorrido difícil: horquillas ----------
+// Camino en 2D (la cuesta sigue al camino: la gravedad tira siempre a lo largo de él). Tras una recta y una
+// curva de 90°, tramos casi horizontales unidos por horquillas de 155-180°, como un puerto de montaña.
+// La inercia saca el trineo hacia fuera en cada horquilla: hay que empujar hacia dentro (o frenar).
+export const HARD = { ds: 0.5, hairpins: 4, R: [12, 14.5], legX: [17, 25], tilt: 12, halfW: [7.5, 6], every: [21, 12], speed: 1.45 };
+// speed: la cuesta tira más fuerte (velocidad punta ×speed): más inercia en las horquillas
+
+export function makeHardTrack(seed = 1, fast = false) {
+  const rnd = mulberry32(seed ^ 0x5bd1e995);
+  const { ds } = HARD;
+  const xs = [0];
+  const ys = [0];
+  const hs = [Math.PI / 2];
+  const ks = [0];
+  let x = 0;
+  let y = 0;
+  let h = Math.PI / 2;
+  const adv = (dh, k) => { h += dh / 2; x += Math.cos(h) * ds; y += Math.sin(h) * ds; h += dh / 2; xs.push(x); ys.push(y); hs.push(h); ks.push(k); };
+  const straight = (len) => { for (let i = Math.round(len / ds); i > 0; i--) adv(0, 0); };
+  const arc = (ang, R) => { const n = Math.max(1, Math.round((Math.abs(ang) * R) / ds)); for (let i = 0; i < n; i++) adv(ang / n, 1 / R); };
+  const radius = () => HARD.R[0] + rnd() * (HARD.R[1] - HARD.R[0]);
+  const tilt = () => (rnd() * HARD.tilt * Math.PI) / 180;
+
+  straight(fast ? 22 : 34);
+  let dir = rnd() < 0.5 ? 1 : -1; // +1: primer tramo hacia la izquierda (x−), −1: hacia la derecha
+  let tl = tilt();
+  arc(dir * (Math.PI / 2 - tl), radius());
+  const n = fast ? 1 : HARD.hairpins;
+  for (let k = 0; k <= n; k++) {
+    const goingLeft = Math.cos(h) < 0;
+    const X = HARD.legX[0] + rnd() * (HARD.legX[1] - HARD.legX[0]);
+    const target = goingLeft ? -X : X;
+    straight(Math.max(10, (target - x) / Math.cos(h)));
+    if (k === n) break;
+    const t2 = tilt();
+    // de un tramo al siguiente siempre girando "cuesta abajo" (pasando por la dirección +y)
+    arc((goingLeft ? -1 : 1) * (Math.PI - tl - t2), radius());
+    tl = t2;
+  }
+  const L = (xs.length - 1) * ds;
+  const last = xs.length - 1;
+  const halfW = (p) => HARD.halfW[0] - (HARD.halfW[0] - HARD.halfW[1]) * clamp(p / L, 0, 1);
+  // punto del camino a la distancia p (fuera de [0, L], prolonga en línea recta)
+  const at = (p) => {
+    const f = p / ds;
+    if (f <= 0) return [xs[0] + Math.cos(hs[0]) * p, ys[0] + Math.sin(hs[0]) * p, hs[0]];
+    if (f >= last) { const e = p - L; return [xs[last] + Math.cos(hs[last]) * e, ys[last] + Math.sin(hs[last]) * e, hs[last]]; }
+    const i = Math.floor(f);
+    const u = f - i;
+    return [xs[i] + (xs[i + 1] - xs[i]) * u, ys[i] + (ys[i + 1] - ys[i]) * u, hs[i] + (hs[i + 1] - hs[i]) * u];
+  };
+  const frame = (p) => {
+    const [fx, fy, fh] = at(p);
+    const tx = Math.cos(fh);
+    const ty = Math.sin(fh);
+    return { x: fx, y: fy, tx, ty, nx: ty, ny: -tx, w: halfW(p) };
+  };
+  // proyección sobre el camino, buscando cerca de la última posición conocida (los tramos vecinos de una
+  // horquilla están a ~30 m: buscar en ±20 m nunca salta al tramo de al lado)
+  const locate = (px, py, hint = 0) => {
+    const c = Math.round(clamp(hint, 0, L) / ds);
+    let bi = c;
+    let bd = Infinity;
+    for (let i = Math.max(0, c - 40); i <= Math.min(last, c + 40); i++) {
+      const d2 = (xs[i] - px) ** 2 + (ys[i] - py) ** 2;
+      if (d2 < bd) { bd = d2; bi = i; }
+    }
+    let p = bi * ds + (px - xs[bi]) * Math.cos(hs[bi]) + (py - ys[bi]) * Math.sin(hs[bi]);
+    if (bi > 0 && bi < last) p = clamp(p, (bi - 1) * ds, (bi + 1) * ds);
+    const f = frame(p);
+    return { p, d: (px - f.x) * f.nx + (py - f.y) * f.ny };
+  };
+  const ang = (p) => (at(p)[2] * 180) / Math.PI - 90;
+  const curv = (p) => ks[clamp(Math.round(p / ds), 0, last)];
+
+  // obstáculos: en las rectas, y alguno suelto en las curvas
+  const rows = [];
+  const items = [];
+  const pick = () => {
+    const tot = OBST.reduce((sum, o) => sum + o.w, 0);
+    let k = rnd() * tot;
+    return OBST.find((o) => (k -= o.w) < 0) || OBST[0];
+  };
+  for (let p = fast ? 40 : 50; p < L - 20; p += HARD.every[0] + rnd() * HARD.every[1]) {
+    if (curv(p) > 0 && rnd() < 0.4) continue;
+    const w = halfW(p);
+    const nObj = w > 7.2 && curv(p) === 0 && rnd() < 0.4 ? 2 : 1;
+    let row = null;
+    for (let tries = 0; tries < 30 && !row; tries++) {
+      const objs = [];
+      for (let i = 0; i < nObj; i++) {
+        const o = pick();
+        const u = (rnd() + rnd()) / 2 - 0.5;
+        const op = p + (i ? rnd() * 3 - 1.5 : 0);
+        const d = u * 2 * (w - 1.5);
+        const f = frame(op);
+        objs.push({ x: f.x + f.nx * d, y: f.y + f.ny * d, p: op, d, r: o.r, e: o.e });
+      }
+      const band = w - 3;
+      const gaps = freeGaps(0, w, objs.map((o) => ({ x: o.d, r: o.r })))
+        .map(([a, b]) => [Math.max(a, -band), Math.min(b, band)]).filter(([a, b]) => b - a >= 1.8);
+      if (gaps.length) row = { p, objs, gaps };
+    }
+    if (row && TRACK.trees) { rows.push(row); items.push(...row.objs); }
+  }
+  return { seed, L, halfW, rows, items, fast, hard: true, frame, locate, ang, curv, center: (p) => frame(p).x };
 }
 
 // Intervalos de x por los que puede pasar el CENTRO del trineo a la altura de una fila de obstáculos.
@@ -167,7 +283,7 @@ export function gasTick(gas, dt, on = false) { return clamp(gas + (on ? -CFG.gas
 export function makeSleigh(seed = 1, x0 = 0) {
   const r = mulberry32(seed * 7 + 3);
   return {
-    x: x0, y: 0, vx: 0, vy: 0, t: 0, x0, th: 0, om: 0, // th: giro (grados, antihorario), om: grados/s
+    x: x0, y: 0, vx: 0, vy: 0, t: 0, x0, th: 0, om: 0, p: 0, d: x0, // p: distancia recorrida, d: desvío lateral // th: giro (grados, antihorario), om: grados/s
     freeze: 0, ghost: 0,
     status: 'ready', // ready → play → done | out
     rng: r, spinW: 0, spinT: 0.5, // giro propio (ver CFG.drift)
@@ -190,14 +306,25 @@ export function applyThrust(s, r, acc, secs) {
 
 const wind = (s) => s.windA * (Math.sin(s.t * 0.55 + s.windPh) + 0.5 * Math.sin(s.t * 1.7 + s.windPh * 2));
 
+// Salida del carril x0 (lateral) de un recorrido: el trineo, quieto y mirando cuesta abajo.
+export function resetSleigh(s, track) {
+  const f = track.frame(0);
+  Object.assign(s, { x: f.x + f.nx * s.x0, y: f.y + f.ny * s.x0, vx: 0, vy: 0, p: 0, d: s.x0 });
+}
+
 // Un paso fijo de física. Devuelve un evento si pasa algo ('crash' | 'done' | 'out' | 'respawn').
+// Recorrido normal: idéntico a la versión de 2026-12-09 (p = y, lateral = x). Difícil: lo mismo, pero en los
+// ejes del camino en cada punto (T cuesta abajo, N lateral).
 export function step(s, track, dt = CFG.dt) {
   if (s.status === 'ready') { // calentamiento: el trineo está atado con un muelle a la salida
-    s.vx += (-6 * (s.x - s.x0) - 2.2 * s.vx) * dt;
-    s.vy += (-6 * s.y - 2.2 * s.vy) * dt;
+    const f0 = track.frame(0);
+    const hx = f0.x + f0.nx * s.x0;
+    const hy = f0.y + f0.ny * s.x0;
+    s.vx += (-6 * (s.x - hx) - 2.2 * s.vx) * dt;
+    s.vy += (-6 * (s.y - hy) - 2.2 * s.vy) * dt;
     s.x += s.vx * dt;
     s.y += s.vy * dt;
-    s.om += (-5 * s.th - 2.5 * s.om) * dt;
+    s.om += (-5 * (s.th - track.ang(0)) - 2.5 * s.om) * dt;
     s.th += s.om * dt;
     return null;
   }
@@ -207,20 +334,31 @@ export function step(s, track, dt = CFG.dt) {
   if (s.freeze > 0) {
     s.freeze -= dt;
     if (s.freeze > 0) return null;
-    s.y = safeY(track, s.y);
-    s.x = track.center(s.y);
-    s.vx = 0;
-    s.vy = 2.5;
+    s.p = safeY(track, s.p);
+    const f = track.frame(s.p);
+    s.x = f.x;
+    s.y = f.y;
+    s.vx = 2.5 * f.tx;
+    s.vy = 2.5 * f.ty;
+    s.d = 0;
     s.ghost = CFG.ghost;
     return { type: 'respawn' };
   }
+  { const at = track.locate(s.x, s.y, s.p); s.p = at.p; s.d = at.d; } // los choques entre trineos lo mueven
+  const f = track.frame(s.p);
   if (s.ghost > 0) {
     // fantasma: no se acaba mientras esté encima de un obstáculo, y una barandilla invisible
     // impide que se caiga por la cornisa justo al volver
-    const lim = track.halfW(s.y) - CFG.r;
-    const dx = s.x - track.center(s.y);
-    if (Math.abs(dx) > lim) { s.x = track.center(s.y) + Math.sign(dx) * lim; if (Math.sign(s.vx) === Math.sign(dx)) s.vx = 0; }
-    const over = track.items.some((o) => Math.abs(o.y - s.y) < 3 && Math.hypot(o.x - s.x, o.y - s.y) < o.r + CFG.r + 0.3);
+    const lim = f.w - CFG.r;
+    if (Math.abs(s.d) > lim) {
+      const sg = Math.sign(s.d);
+      s.x += f.nx * (sg * lim - s.d);
+      s.y += f.ny * (sg * lim - s.d);
+      s.d = sg * lim;
+      const lat = s.vx * f.nx + s.vy * f.ny;
+      if (Math.sign(lat) === sg) { s.vx -= f.nx * lat; s.vy -= f.ny * lat; }
+    }
+    const over = track.items.some((o) => Math.abs(o.p - s.p) < 3 && Math.hypot(o.x - s.x, o.y - s.y) < o.r + CFG.r + 0.3);
     s.ghost = over ? Math.max(s.ghost - dt, 0.3) : Math.max(0, s.ghost - dt);
   }
   const D = CFG.drift;
@@ -230,26 +368,51 @@ export function step(s, track, dt = CFG.dt) {
     s.spinT = D.every[0] + rr() * (D.every[1] - D.every[0]);
   }
   s.om += (s.spinW - s.om) * D.pull * dt;
-  s.om += -CFG.align * (180 / Math.PI) * Math.sin(rad(s.th)) * Math.min(1, Math.hypot(s.vx, s.vy) / 5) * dt;
+  s.om += -CFG.align * (180 / Math.PI) * Math.sin(rad(s.th - track.ang(s.p))) * Math.min(1, Math.hypot(s.vx, s.vy) / 5) * dt;
   s.om *= Math.exp(-CFG.angDrag * dt);
   s.th += s.om * dt;
-  s.vx += wind(s) * dt;
   const boost = s.boost || 1;
-  s.vy += CFG.gravity * boost * dt;
-  s.vx *= Math.exp(-CFG.dragX * dt);
-  s.vy *= Math.exp(-(CFG.dragY / Math.sqrt(boost)) * dt);
+  if (!track.hard) {
+    s.vx += wind(s) * dt;
+    s.vy += CFG.gravity * boost * dt;
+    s.vx *= Math.exp(-CFG.dragX * dt);
+    s.vy *= Math.exp(-(CFG.dragY / Math.sqrt(boost)) * dt);
+  } else {
+    const wv = wind(s) * dt;
+    let u = s.vx * f.tx + s.vy * f.ty + CFG.gravity * HARD.speed * boost * dt;
+    let lat = s.vx * f.nx + s.vy * f.ny + wv;
+    u *= Math.exp(-(CFG.dragY / Math.sqrt(boost)) * dt);
+    lat *= Math.exp(-CFG.dragX * dt);
+    if (u < -2) u = -2;
+    s.vx = f.tx * u + f.nx * lat;
+    s.vy = f.ty * u + f.ny * lat;
+  }
   const sp = Math.hypot(s.vx, s.vy);
   const vMax = CFG.vMax * boost;
   if (sp > vMax) { s.vx *= vMax / sp; s.vy *= vMax / sp; }
-  if (s.vy < -2) s.vy = -2;
-  s.x += s.vx * dt;
-  s.y = Math.max(0, s.y + s.vy * dt);
-  if (s.y >= track.L) { s.status = 'done'; s.finishT = s.t; return { type: 'done' }; }
+  if (!track.hard) {
+    if (s.vy < -2) s.vy = -2;
+    s.x += s.vx * dt;
+    s.y = Math.max(0, s.y + s.vy * dt);
+  } else {
+    s.x += s.vx * dt;
+    s.y += s.vy * dt;
+  }
+  { const at = track.locate(s.x, s.y, s.p); s.p = at.p; s.d = at.d; }
+  if (track.hard && s.p < 0) { // no se puede subir por encima de la salida
+    const f0 = track.frame(0);
+    s.x = f0.x + f0.nx * s.d;
+    s.y = f0.y + f0.ny * s.d;
+    s.p = 0;
+    const u = s.vx * f0.tx + s.vy * f0.ty;
+    if (u < 0) { s.vx -= f0.tx * u; s.vy -= f0.ty * u; }
+  }
+  if (s.p >= track.L) { s.status = 'done'; s.finishT = s.t; return { type: 'done' }; }
   if (s.ghost > 0) return null;
-  const off = Math.abs(s.x - track.center(s.y)) > track.halfW(s.y) - CFG.r * 0.6;
-  const hit = off ? null : track.items.find((o) => Math.abs(o.y - s.y) < 3 && Math.hypot(o.x - s.x, o.y - s.y) < o.r + CFG.r);
+  const off = Math.abs(s.d) > track.halfW(s.p) - CFG.r * 0.6;
+  const hit = off ? null : track.items.find((o) => Math.abs(o.p - s.p) < 3 && Math.hypot(o.x - s.x, o.y - s.y) < o.r + CFG.r);
   if (!off && !hit) return null;
-  const ev = { type: 'crash', kind: off ? 'edge' : 'tree', e: hit?.e || null, t: s.t, y: s.y, x: s.x };
+  const ev = { type: 'crash', kind: off ? 'edge' : 'tree', e: hit?.e || null, t: s.t, y: s.y, x: s.x, p: s.p, d: s.d };
   s.crashes.push(ev);
   s.vx = 0;
   s.vy = 0;
@@ -262,9 +425,9 @@ export function step(s, track, dt = CFG.dt) {
 export function safeY(track, y) {
   let at = y;
   for (let k = 0; k < 6; k++) {
-    const block = track.items.find((o) => o.y > at - 3 && o.y < at + 9);
+    const block = track.items.find((o) => o.p > at - 3 && o.p < at + 9);
     if (!block) break;
-    at = block.y + 3.5;
+    at = block.p + 3.5;
   }
   return Math.min(at, track.L - 1);
 }
@@ -276,12 +439,13 @@ export function safeY(track, y) {
 // Los choques restan aparte (CFG.crashPenalty) a quien soltó el último pedo antes del golpe.
 export function sleighPoints(s, track, first = false) {
   if (s.status === 'done') return 30 + (first ? 10 : 0);
-  return Math.round(20 * clamp(s.y / track.L, 0, 1));
+  return Math.round(20 * clamp(s.p / track.L, 0, 1));
 }
 
 // ---------- piloto automático (bots y pruebas) ----------
 // Δv deseado: ir hacia el hueco libre más cercano de la próxima fila de obstáculos, o al centro del camino.
 export function pilotWish(s, track, noise = 0) {
+  if (track.hard) return pilotWishHard(s, track, noise);
   const vy = Math.max(2, s.vy);
   const row = track.rows.find((r) => r.y > s.y + 0.5 && r.y < s.y + 26);
   let tx;
@@ -300,6 +464,35 @@ export function pilotWish(s, track, noise = 0) {
   const vxDes = clamp((tx - s.x) / T, -9, 9);
   const vyDes = row && row.y - s.y < 10 ? 4.2 : 5.6;
   return { x: vxDes - s.vx, y: vyDes - s.vy };
+}
+
+// Recorrido difícil: apunta a un punto del camino algo más adelante (o al hueco de la próxima fila) y
+// frena antes de las horquillas (velocidad máxima según la curva que viene).
+function pilotWishHard(s, track, noise = 0) {
+  const f = track.frame(s.p);
+  const u = Math.max(2, s.vx * f.tx + s.vy * f.ty);
+  const row = track.rows.find((r) => r.p > s.p + 0.5 && r.p < s.p + 22);
+  let tp;
+  let td;
+  if (row) {
+    const best = row.gaps.map(([a, b]) => { const m = Math.min(1.4, (b - a) / 2); return clamp(s.d, a + m, b - m); })
+      .sort((p, q) => Math.abs(p - s.d) - Math.abs(q - s.d))[0];
+    td = best ?? 0;
+    tp = Math.min(row.p, s.p + Math.max(3, u * 1.6));
+  } else {
+    tp = s.p + clamp(u * 1.3, 4, 9);
+    td = 0;
+  }
+  td += noise * 0.6;
+  const g = track.frame(tp);
+  const dx = g.x + g.nx * td - s.x;
+  const dy = g.y + g.ny * td - s.y;
+  const dist = Math.max(0.5, Math.hypot(dx, dy));
+  let k = 0;
+  for (let q = s.p; q < s.p + 16; q += 2) k = Math.max(k, track.curv(q));
+  const cap = k ? Math.sqrt(2.2 / k) : 9;
+  const vDes = Math.min(row && row.p - s.p < 10 ? 4.2 : 5.6, cap);
+  return { x: (dx / dist) * vDes - s.vx, y: (dy / dist) * vDes - s.vy };
 }
 
 // Cuánto acerca al deseo empujar con el reno en ángulo a (m/s). > ~0.4 → merece la pena tirarse el pedo.

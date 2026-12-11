@@ -51,16 +51,22 @@ export const SONG_SHORT = {
   melody: MELODY.filter(([b]) => b < 16), chords: CHORDS.slice(0, 8),
 };
 
-export const songFor = (fast) => (fast ? SONG_SHORT : SONG_FULL);
+// Nivel difícil: más rápida (120 ppm), el estribillo "doble" desde la segunda estrofa, más ¡TODOS! y ventanas
+// de tiempo más estrechas. Cada instrumento toca su patrón difícil (H en INSTRUMENTS: síncopas y redobles).
+export const WIN_HARD = { perfect: 38, good: 75, ok: 125 };
+export const SONG_HARD = { ...SONG_FULL, bpm: 120, bStart: 16, tutti: [6, 14, 22, 30, 38, 42], hard: true, win: WIN_HARD };
+const SHORT_HARD = { ...SONG_SHORT, bpm: 120, bStart: 4, hard: true, win: WIN_HARD };
+
+export const songFor = (fast, level = 'normal') => (level === 'hard' ? (fast ? SHORT_HARD : SONG_HARD) : fast ? SONG_SHORT : SONG_FULL);
 
 // Instrumentos. A = estrofa, B = estribillo (más difícil). at = pulsos dentro del compás de 4; every = cada N compases.
 export const INSTRUMENTS = [
-  { id: 'zambomba', name: 'Zambomba', art: 'la', emoji: '🥁', A: { at: [0, 2] }, B: { at: [0, 1, 2, 3] }, descA: 'en el 1 y el 3', descB: 'en cada golpe' },
-  { id: 'pandereta', name: 'Pandereta', art: 'la', emoji: '🪘', A: { at: [0, 1, 2, 3] }, B: { at: [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5] }, descA: 'en cada golpe', descB: 'el doble de rápido' },
-  { id: 'botella', name: 'Botella de anís', art: 'la', emoji: '🍾', A: { at: [1, 3] }, B: { at: [0.5, 1.5, 2.5, 3.5] }, descA: 'en el 2 y el 4', descB: 'a contratiempo, entre golpe y golpe' },
-  { id: 'triangulo', name: 'Triángulo', art: 'el', emoji: '🔺', A: { at: [0], every: 2 }, B: { at: [0] }, descA: 'una vez cada 2 compases', descB: 'una vez por compás' },
-  { id: 'castanuelas', name: 'Castañuelas', art: 'las', emoji: '💃', A: { at: [3, 3.5] }, B: { at: [2, 2.5, 3] }, descA: 'ta-ta al final del compás', descB: 'ta-ta-ta' },
-  { id: 'cascabeles', name: 'Cascabeles', art: 'los', emoji: '🔔', A: { at: [2] }, B: { at: [0, 2] }, descA: 'en el 3', descB: 'en el 1 y el 3' },
+  { id: 'zambomba', name: 'Zambomba', art: 'la', emoji: '🥁', A: { at: [0, 2] }, B: { at: [0, 1, 2, 3] }, descA: 'en el 1 y el 3', descB: 'en cada golpe', H: { A: { at: [0, 1, 2, 3] }, B: { at: [0, 1, 1.5, 2, 3, 3.5] }, descA: 'en cada golpe', descB: 'galope: 1, 2-y, 3, 4-y' } },
+  { id: 'pandereta', name: 'Pandereta', art: 'la', emoji: '🪘', A: { at: [0, 1, 2, 3] }, B: { at: [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5] }, descA: 'en cada golpe', descB: 'el doble de rápido', H: { A: { at: [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5] }, B: { at: [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.25, 3.5] }, descA: 'el doble de rápido', descB: 'doble y redoble al final' } },
+  { id: 'botella', name: 'Botella de anís', art: 'la', emoji: '🍾', A: { at: [1, 3] }, B: { at: [0.5, 1.5, 2.5, 3.5] }, descA: 'en el 2 y el 4', descB: 'a contratiempo, entre golpe y golpe', H: { A: { at: [0.5, 1.5, 2.5, 3.5] }, B: { at: [0.5, 1.5, 1.75, 2.5, 3.5] }, descA: 'a contratiempo', descB: 'contratiempo con rebote' } },
+  { id: 'triangulo', name: 'Triángulo', art: 'el', emoji: '🔺', A: { at: [0], every: 2 }, B: { at: [0] }, descA: 'una vez cada 2 compases', descB: 'una vez por compás', H: { A: { at: [0] }, B: { at: [0, 1.5, 3] }, descA: 'una vez por compás', descB: '1, 2-y, 4' } },
+  { id: 'castanuelas', name: 'Castañuelas', art: 'las', emoji: '💃', A: { at: [3, 3.5] }, B: { at: [2, 2.5, 3] }, descA: 'ta-ta al final del compás', descB: 'ta-ta-ta', H: { A: { at: [2, 2.5, 3] }, B: { at: [1, 1.5, 2, 2.5, 3, 3.5] }, descA: 'ta-ta-ta', descB: 'ta-ta-ta-ta-ta-ta' } },
+  { id: 'cascabeles', name: 'Cascabeles', art: 'los', emoji: '🔔', A: { at: [2] }, B: { at: [0, 2] }, descA: 'en el 3', descB: 'en el 1 y el 3', H: { A: { at: [0, 2] }, B: { at: [0, 1.5, 2, 3.5] }, descA: 'en el 1 y el 3', descB: '1, 2-y, 3, 4-y' } },
 ];
 export const instById = (id) => INSTRUMENTS.find((i) => i.id === id) || INSTRUMENTS[0];
 
@@ -76,14 +82,17 @@ export function buildChart(song, instId) {
   for (let b = -song.warm; b < 0; b++) notes.push({ b, warm: true });
   const bars = Math.ceil(song.end / 4);
   for (let bar = 0; bar < bars; bar++) {
-    const sec = bar * 4 >= song.bStart ? inst.B : inst.A;
+    const set = song.hard && inst.H ? inst.H : inst;
+    const sec = bar * 4 >= song.bStart ? set.B : set.A;
     if (bar % (sec.every || 1)) continue;
     for (const x of sec.at) notes.push({ b: bar * 4 + x });
   }
   const last = song.tutti[song.tutti.length - 1];
   const free = notes.filter((n) => n.warm || (n.b < last - 1.25 && !song.tutti.some((t) => n.b > t - 0.3 && n.b < t + 2)));
   song.tutti.forEach((t) => free.push({ b: t, all: true }));
-  return free.sort((a, b) => a.b - b.b).map((n) => ({ ...n, t: Math.round(beatAt(song, n.b)) }));
+  const chart = free.sort((a, b) => a.b - b.b).map((n) => ({ ...n, t: Math.round(beatAt(song, n.b)) }));
+  chart.win = song.win || WIN; // ventanas de tiempo del nivel (judge/judgeTap las leen de la partitura)
+  return chart;
 }
 
 // Reparte instrumentos entre los miembros (al azar; si hay más de 6, se repiten).
@@ -124,12 +133,13 @@ export function calibrate(chart, taps) {
 
 // taps: ms desde startAt (sin corregir). Devuelve estadísticas de la canción (el calentamiento no puntúa).
 export function judge(chart, taps, calib = calibrate(chart, taps)) {
+  const W = chart.win || WIN;
   const notes = chart.filter((n) => !n.warm);
   const songFrom = notes.length ? notes[0].t - 400 : 0;
   const adj = taps.map((t) => t - calib).filter((t) => t >= songFrom);
   // emparejar nota↔toque por menor error (greedy)
   const pairs = [];
-  notes.forEach((n, i) => adj.forEach((t, j) => { if (Math.abs(t - n.t) <= WIN.ok) pairs.push([Math.abs(t - n.t), i, j, t - n.t]); }));
+  notes.forEach((n, i) => adj.forEach((t, j) => { if (Math.abs(t - n.t) <= W.ok) pairs.push([Math.abs(t - n.t), i, j, t - n.t]); }));
   pairs.sort((a, b) => a[0] - b[0]);
   const noteErr = new Array(notes.length).fill(null);
   const used = new Set();
@@ -139,7 +149,7 @@ export function judge(chart, taps, calib = calibrate(chart, taps)) {
     if (e === null) { miss++; return; }
     const a = Math.abs(e);
     hit++; errSum += e;
-    if (a <= WIN.perfect) { perfect++; sum += GRADE.perfect; } else if (a <= WIN.good) { good++; sum += GRADE.good; } else { ok++; sum += GRADE.ok; }
+    if (a <= W.perfect) { perfect++; sum += GRADE.perfect; } else if (a <= W.good) { good++; sum += GRADE.good; } else { ok++; sum += GRADE.ok; }
   });
   const extras = adj.length - used.size;
   const acc = notes.length ? Math.max(0, (sum - 0.35 * Math.max(0, extras - 2)) / notes.length) : 0;
@@ -155,7 +165,7 @@ export function judge(chart, taps, calib = calibrate(chart, taps)) {
 export function teamPoints(statsList, song) {
   if (!statsList.length) return { pts: 0, avg: 0, tuttiOk: 0 };
   const avg = statsList.reduce((a, s) => a + s.acc, 0) / statsList.length;
-  const tuttiOk = song.tutti.filter((b) => statsList.every((s) => s.tutti[b] != null && Math.abs(s.tutti[b]) <= WIN.good)).length;
+  const tuttiOk = song.tutti.filter((b) => statsList.every((s) => s.tutti[b] != null && Math.abs(s.tutti[b]) <= (song.win || WIN).good)).length;
   return { pts: Math.round(2400 * avg) + 200 * tuttiOk, avg, tuttiOk };
 }
 
@@ -166,7 +176,8 @@ export function judgeTap(chart, t) {
   for (const n of chart) if (!n.warm && (best === null || Math.abs(n.t - t) < Math.abs(best.t - t))) best = n;
   const err = best ? t - best.t : Infinity;
   const a = Math.abs(err);
-  return { err, note: best, grade: a <= WIN.perfect ? 'p' : a <= WIN.good ? 'g' : a <= WIN.ok ? 'o' : 'x' };
+  const W = chart.win || WIN;
+  return { err, note: best, grade: a <= W.perfect ? 'p' : a <= W.good ? 'g' : a <= W.ok ? 'o' : 'x' };
 }
 
 // Puntos de cada músico según su precisión (mismas franjas que el veredicto) · cada ¡TODOS! logrado, +5 a cada uno.

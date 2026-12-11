@@ -86,7 +86,7 @@ function pulse(el) { el.classList.remove('hit'); void el.offsetWidth; el.classLi
 // Actuación: cada toque suena al instante y se envía con la hora común; la pantalla calibra y puntúa.
 function playPad(state, pid, inst, key, net, base) {
   clock ??= createClock(net);
-  const song = songFor(state.fast);
+  const song = songFor(state.fast, state.level);
   const chart = buildChart(song, inst.id);
   const startAt = state.startAt;
   const path = `${base}/music/${state.turnId}/${pid}`;
