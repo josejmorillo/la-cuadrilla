@@ -245,14 +245,16 @@ function showEvents() {
   const evs = Object.values(state.events || {}).filter((e) => e.k > seenEv.k).sort((a, b) => a.k - b.k);
   if (!evs.length) return;
   seenEv.k = evs[evs.length - 1].k;
+  // En su propia línea dentro de la vista (no flotando encima: tapaba las palabras acertadas); el último manda.
+  const slot = document.querySelector('#vWatch.active #wEv, #vDraw.active #dpEv') || $('#pToast');
   for (const ev of evs) {
     if (ev.id === pid) continue; // lo tuyo ya lo ves en tu feedback
     const el = document.createElement('div');
     el.className = `toast ${ev.t}`;
     el.textContent = `${ev.t === 'word' ? '🎯' : '💩'} ${ev.joke}`;
-    $('#pToast').append(el);
-    gsap.fromTo(el, { y: -30, opacity: 0, scale: 0.7 }, { y: 0, opacity: 1, scale: 1, duration: 0.3, ease: 'back.out(2)' });
-    setTimeout(() => gsap.to(el, { opacity: 0, y: -20, duration: 0.3, onComplete: () => el.remove() }), 3200);
+    if (slot.classList.contains('ev-line')) slot.replaceChildren(el); else slot.append(el);
+    gsap.fromTo(el, { y: 10, opacity: 0, scale: 0.8 }, { y: 0, opacity: 1, scale: 1, duration: 0.3, ease: 'back.out(2)' });
+    setTimeout(() => gsap.to(el, { opacity: 0, duration: 0.3, onComplete: () => el.remove() }), 3200);
     if (state.team === me.team) buzz(ev.t === 'word' ? 40 : [80, 60, 80]);
   }
 }

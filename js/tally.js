@@ -213,6 +213,21 @@ export const spokenPts = (v) => (v === 1 ? 'un punto' : v === -1 ? 'menos un pun
 const lower = (name) => name.replace(/^Los /, 'los ').replace(/^Las /, 'las ');
 const listNames = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} y ${names[names.length - 1]}` : names[0] || '');
 
+// Copa de cava de cada equipo: el nivel es su general (respecto al que más tiene). Líquido y burbujas recortados
+// por la forma de la copa; .lead → rebosa espuma (el que manda en la general).
+const BOWL = 'M7 3 L33 3 L30 38 Q20 47 10 38 Z';
+const BOWL_TOP = 4;
+const BOWL_BOTTOM = 45;
+const levelY = (v, max) => BOWL_BOTTOM - (BOWL_BOTTOM - BOWL_TOP) * Math.max(0, Math.min(1, v / (max || 1)));
+function glassSvg(ti, v, max) {
+  const id = `gclip${ti}`;
+  const bubbles = [8, 14, 20, 26, 31].map((x, k) => `<circle class="bub" cx="${x + 2}" cy="${44 - (k % 2) * 6}" r="${1.1 + (k % 3) * 0.4}" style="--d:${(k * 0.37).toFixed(2)}s"/>`).join('');
+  return `<svg class="glass" viewBox="0 0 40 80" aria-hidden="true"><defs><clipPath id="${id}"><path d="${BOWL}"/></clipPath></defs>
+    <g clip-path="url(#${id})"><rect class="liquid" x="0" y="${levelY(v, max)}" width="40" height="50"/><g class="bubs">${bubbles}</g></g>
+    <ellipse class="foam" cx="20" cy="3.5" rx="15" ry="4"/>
+    <path class="rim" d="${BOWL}"/><path class="stem" d="M20 46 L20 70 M10 75 Q20 69 30 75"/></svg>`;
+}
+
 // round = { id, title, players: { pid: { n, t, pts, why } } }
 export async function runTally(ctx, round, roundNo) {
   const { $, show, publish, sleep, sfx, settings, scores } = ctx;
@@ -249,13 +264,17 @@ export async function runTally(ctx, round, roundNo) {
   // 1) las columnas, todas a la vez
   const most = Math.max(1, ...perTeam.map((l) => l.length));
   const acc0 = teams.map((_, ti) => scores[ti] - totals[ti]);
+  const genMax0 = Math.max(1, ...acc0, ...scores.slice(0, teams.length)); // misma escala antes y después
   stage.innerHTML = `<div class="t-board ${settings.voice ? '' : 'with-say'}" style="--teams:${teams.length};--rows:${most}">${teams.map((t, ti) => `
     <div class="t-tcol" style="--c:${t.color}">
       <h3>${t.emoji} ${esc(t.name)}</h3>
       <div class="t-list"></div>
       <div class="t-foot">${mobHtml(ctx, perTeam[ti], t.color)}
-        <div class="t-sum"><span class="crown"></span><b class="num">?</b></div>
-        <div class="acc">General: <b>${acc0[ti]}</b></div></div>
+        <div class="t-score">
+          <div class="t-sum"><span class="crown"></span><b class="num">?</b><small>ronda</small></div>
+          ${glassSvg(ti, acc0[ti], genMax0)}
+          <div class="t-gen ${acc0[ti] < 0 ? 'neg' : ''}"><b>${acc0[ti]}</b><small>general</small></div>
+        </div></div>
     </div>`).join('')}</div>${settings.voice ? '' : '<p class="t-say" id="tSay"></p>'}`; // con voz, sin texto (ni su hueco)
   const cols = [...stage.querySelectorAll('.t-tcol')];
   gsap.from('.t-tcol h3', { y: -80, opacity: 0, duration: 0.5, stagger: 0.12, ease: 'back.out(2)' });
@@ -331,16 +350,44 @@ export async function runTally(ctx, round, roundNo) {
   if (totals.some((v) => v < 0)) sfx.wrong();
   sfx.fanfare?.();
   publish({ ...base, totals, scores: scores.slice(0, teams.length), winners });
-  // la general
-  cols.forEach((col, ti) => {
-    const acc = col.querySelector('.acc b');
-    const o = { v: acc0[ti] };
-    gsap.to(o, { v: scores[ti], duration: 1, delay: 0.4, onUpdate: () => { acc.textContent = Math.round(o.v); } });
-    gsap.fromTo(col.querySelector('.acc'), { scale: 1 }, { scale: 1.25, duration: 0.3, delay: 0.4, yoyo: true, repeat: 1 });
-  });
   const wNames = winners.map((ti) => teams[ti].name);
+  if (teams.length > 1) await say(winners.length > 1 ? voicedTpl('¡Empate entre {teams}!', { teams: listNames(wNames.map(lower)) }) : voicedTpl('¡{team}!', { team: wNames[0] }));
+
+  // 3) la general: los puntos de la ronda vuelan a la copa de su equipo, la copa se llena y la cifra sube
+  const fast = h.cut ? 0.3 : 1;
+  const gens = scores.slice(0, teams.length);
+  const top2 = Math.max(...gens);
+  sfx.whoosh?.();
+  await Promise.all(cols.map(async (col, ti) => {
+    const from = col.querySelector('.t-sum .num');
+    const glass = col.querySelector('.glass');
+    const gen = col.querySelector('.t-gen b');
+    // la cifra de la ronda vuela (copia) hasta la copa
+    const a = from.getBoundingClientRect();
+    const b = glass.getBoundingClientRect();
+    const fly = from.cloneNode(true);
+    fly.className = 'num t-fly';
+    Object.assign(fly.style, { left: `${a.left}px`, top: `${a.top}px`, width: `${a.width}px`, height: `${a.height}px`, color: getComputedStyle(from).color, fontSize: getComputedStyle(from).fontSize });
+    document.body.append(fly);
+    await gsap.to(fly, { x: b.left + b.width / 2 - (a.left + a.width / 2), y: b.top + b.height * 0.25 - (a.top + a.height / 2), scale: 0.35, duration: 0.7 * fast, ease: 'power2.in' });
+    fly.remove();
+    // se llena (o se vacía) y la general cuenta
+    glass.classList.add('pour');
+    gsap.to(glass.querySelector('.liquid'), { attr: { y: levelY(gens[ti], genMax0) }, duration: 1.3 * fast, ease: 'power2.out' });
+    const o = { v: acc0[ti] };
+    await gsap.to(o, { v: gens[ti], duration: 1.3 * fast, ease: 'power2.out', onUpdate: () => { gen.textContent = Math.round(o.v); } });
+    gen.textContent = gens[ti];
+    gen.parentElement.classList.toggle('neg', gens[ti] < 0);
+    gsap.fromTo(gen, { scale: 1.5 }, { scale: 1, duration: 0.45, ease: 'back.out(2.5)' });
+    glass.classList.remove('pour');
+    if (teams.length > 1 && gens[ti] === top2 && top2 > 0) {
+      col.classList.add('lead'); // rebosa espuma
+      const r = glass.getBoundingClientRect();
+      window.confetti?.({ particleCount: 40, spread: 50, startVelocity: 25, origin: { x: (r.left + r.width / 2) / innerWidth, y: r.top / innerHeight } });
+    }
+  }));
+  if (!h.cut) sfx.correct?.();
   if (teams.length > 1) {
-    await say(winners.length > 1 ? voicedTpl('¡Empate entre {teams}!', { teams: listNames(wNames.map(lower)) }) : voicedTpl('¡{team}!', { team: wNames[0] }));
     const lead = Math.max(...scores.slice(0, teams.length));
     const leaders = teams.map((t, ti) => ti).filter((ti) => scores[ti] === lead);
     await say(leaders.length > 1 ? voicedTpl('En la general, empate a {pts}.', { pts: spokenPts(lead) })
@@ -380,12 +427,14 @@ export async function runFinal(ctx, ledger) {
       ${l.worst ? `<span class="f-worst" style="--c:${TEAMS[l.worst.t].color}"><i class="f-medal">🤡</i>${monoHtml(ctx, l.worst.pid, 'sad', TEAMS[l.worst.t].color)}<span class="f-txt"><b>${esc(l.worst.n)}</b> ${sign(l.worst.pts)} <em>${esc(l.worstTag)}</em></span></span>` : '<span></span>'}
     </div>`).join('')}</div>`;
   let lastAnim = Promise.resolve();
+  // Todo oculto de entrada y se va desvelando ronda a ronda (con gsap.from se veía todo, desaparecía y volvía)
+  gsap.set('.f-round, .f-best, .f-worst', { opacity: 0 });
   for (const el of document.querySelectorAll('.f-line')) {
     const k = h.cut ? 0.3 : 1; // Espacio: el resto, de golpe
-    gsap.from(el.querySelector('.f-round'), { x: -200, opacity: 0, duration: 0.4 * k });
-    lastAnim = gsap.from(el.querySelector('.f-best'), { scale: 0, opacity: 0, duration: 0.5 * k, delay: 0.4 * k, ease: 'back.out(2)' });
+    gsap.fromTo(el.querySelector('.f-round'), { x: -200, opacity: 0 }, { x: 0, opacity: 1, duration: 0.4 * k });
+    lastAnim = gsap.fromTo(el.querySelector('.f-best'), { scale: 0, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.5 * k, delay: 0.4 * k, ease: 'back.out(2)' });
     const w = el.querySelector('.f-worst');
-    if (w) lastAnim = gsap.from(w, { y: 80, rotation: -12, opacity: 0, duration: 0.6 * k, delay: 1.1 * k, ease: 'bounce.out' });
+    if (w) lastAnim = gsap.fromTo(w, { y: 80, rotation: -12, opacity: 0 }, { y: 0, rotation: 0, opacity: 1, duration: 0.6 * k, delay: 1.1 * k, ease: 'bounce.out' });
     if (h.cut) continue;
     if (w) setTimeout(() => { if (!h.cut) sfx.wrong(); }, 1100 * ctx.FAST);
     sfx.tick();

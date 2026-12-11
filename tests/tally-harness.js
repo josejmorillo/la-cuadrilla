@@ -57,7 +57,7 @@ export function setup(nT, per) {
   return { ctx, ledger };
 }
 
-const SEL = '#tStage h2, #tStage h3, #tStage .t-say, #tKicker, .t-row, .t-row > b, .t-row > i, .t-row > em, .t-row > .ava, .t-sum .num, .t-sum .crown, .t-tcol .acc, .mono-head, .t-col .num, .t-col .crown, .t-col .name, .t-col .acc, .t-col .seg, .f-chip, .f-round, .f-best, .f-worst, .f-line b, .f-line em';
+const SEL = '#tStage h2, #tStage h3, #tStage .t-say, #tKicker, .t-row, .t-row > b, .t-row > i, .t-row > em, .t-row > .ava, .t-sum .num, .t-sum .crown, .t-gen b, .glass, .mono-head, .t-col .num, .t-col .crown, .t-col .name, .t-col .acc, .t-col .seg, .f-chip, .f-round, .f-best, .f-worst, .f-line b, .f-line em';
 // Pares de elementos visibles que se pisan (sin contar padre/hijo ni las piezas de un mismo monigote) y los que
 // se salen de la pantalla. Los cuerpos de palitos pueden cruzarse un poco entre vecinos: no cuentan.
 export function overlaps(min = 3) {

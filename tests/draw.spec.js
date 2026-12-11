@@ -85,13 +85,13 @@ test('ronda de dibujo: palabras compartidas, avisos, fallos, rendirse y clasific
       // Berto falla → todo el equipo se entera
       await send(berto, 'zzzz');
       await expect(berto.locator('#wFb')).toContainText('Nada');
-      await expect(eva.locator('#pToast .toast.fail')).toBeVisible();
+      await expect(eva.locator('#wEv .toast.fail')).toBeVisible();
       await expect(screen.locator('#drawGuessers')).toContainText('❌×1');
       // Eva saca la primera palabra → se rellena para Berto y para el rival, con aviso
       await send(eva, keys[0]);
       await expect(eva.locator('#wFb')).toContainText('para ti');
       await expect(berto.locator('#wMask .mw.ok')).toHaveCount(1);
-      await expect(berto.locator('#pToast .toast.word')).toContainText('Eva');
+      await expect(berto.locator('#wEv .toast.word')).toContainText('Eva');
       await expect(rival.page.locator('#wMask .mw.ok')).toHaveCount(1);
       await expect(screen.locator('#drawMask .mw.ok')).toHaveCount(1);
       await screen.waitForTimeout(300);

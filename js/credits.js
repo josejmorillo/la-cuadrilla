@@ -3,6 +3,8 @@
 // y alguna frase que el presentador ha dicho de él durante la noche (sacada de lo que se ha ido diciendo: said).
 // Espacio: salta al FIN.
 import { TEAMS, esc } from './common.js';
+import { monoHtml, setMood } from './tally.js';
+import { startCreditsMusic } from './credits-music.js';
 
 // Todo lo que dice el presentador queda apuntado aquí (sfx.speak) para citarlo en los créditos.
 export const said = [];
@@ -58,9 +60,61 @@ export function creditsHtml(ctx, { players, ledger, winners, teams }) {
     <div class="cr-block"><span class="cr-role">Presentador</span><span class="cr-name">El de la voz (que se calla cuando se lo piden)</span></div>
     <div class="cr-block"><span class="cr-role">Música</span><span class="cr-name">Campana sobre campana (popular)</span></div>
     <div class="cr-block"><span class="cr-role">Efectos de sonido</span><span class="cr-name">Kenney (CC0) y los renos</span></div>
+    <div class="cr-block"><span class="cr-role">Banda sonora</span><span class="cr-name">«Campana sobre campana» (popular), versión épica sin orquesta de verdad</span></div>
     ${shuffle(CLOSING).slice(0, 2).map((l) => `<p class="cr-note">${esc(l)}</p>`).join('')}
     <div class="cr-end">FIN<small>¡Feliz Navidad!</small></div>
   </div>`;
+}
+
+// Monigotes con la cara de cada uno bailando por los laterales (detrás del texto); de vez en cuando saltan a
+// otro sitio y cambian de baile. gather(): todos en fila abajo, celebrando (para el FIN).
+function dancers(el, ctx, players) {
+  const gsap = window.gsap;
+  const layer = document.createElement('div');
+  layer.className = 'cr-dancers';
+  layer.style.setProperty('--n', Math.min(players.length, 18));
+  el.prepend(layer);
+  const list = players.slice(0, 18);
+  // cada uno en su carril (lado + altura) para que no se amontonen; al moverse, cambia de carril
+  const lanes = Math.max(1, Math.ceil(list.length / 2));
+  const spot = (k) => {
+    const left = k % 2 === 0;
+    const lane = Math.floor(k / 2) % lanes;
+    return { x: left ? 3 + Math.random() * 8 : 89 + Math.random() * 8, y: 4 + ((lane + Math.random() * 0.6) * 72) / lanes };
+  };
+  const mood = () => (Math.random() < 0.6 ? 'dance' : 'cheer');
+  const els = list.map((p, k) => {
+    const w = document.createElement('div');
+    w.className = 'cr-dancer';
+    w.innerHTML = monoHtml(ctx, p.pid, mood(), TEAMS[p.t].color);
+    const s = spot(k);
+    Object.assign(w.style, { left: `${s.x}vw`, top: `${s.y}vh` });
+    layer.append(w);
+    return w;
+  });
+  gsap.from(els, { scale: 0, opacity: 0, duration: 0.6, stagger: 0.25, delay: 1, ease: 'back.out(2)' });
+  let k = 0;
+  const timer = setInterval(() => {
+    if (!els.length) return;
+    const w = els[k++ % els.length];
+    const s = spot(Math.floor(Math.random() * list.length));
+    gsap.to(w, { left: `${s.x}vw`, top: `${s.y}vh`, duration: 1.4, ease: 'power1.inOut' });
+    gsap.fromTo(w, { y: 0 }, { y: '-6vh', duration: 0.35, yoyo: true, repeat: 3, ease: 'sine.out' }); // a saltitos
+    setMood(w.querySelector('.mono'), mood());
+  }, 1300);
+  return {
+    gather() {
+      clearInterval(timer);
+      const n = els.length;
+      const gap = Math.min(7, 84 / Math.max(1, n));
+      els.forEach((w, i) => {
+        gsap.killTweensOf(w);
+        gsap.to(w, { left: `${50 + (i - (n - 1) / 2) * gap}vw`, top: '70vh', y: 0, duration: 1, ease: 'back.out(1.4)' });
+        setMood(w.querySelector('.mono'), 'cheer');
+      });
+    },
+    stop() { clearInterval(timer); },
+  };
 }
 
 // Pasa los créditos. wait(ms) = espera saltable con Espacio (la de screen.js): al saltar, va al FIN.
@@ -77,12 +131,18 @@ export async function runCredits(ctx, data) {
   const px = from - to;
   const secs = Math.max(20, px / (innerHeight * 0.09)); // ~9 % de la pantalla por segundo
   gsap.fromTo(el, { opacity: 0 }, { opacity: 1, duration: 0.8 });
+  const music = ctx.music === false ? null : startCreditsMusic(); // banda sonora épica (credits-music.js)
+  const crowd = dancers(el, ctx, data.players);
   const tw = gsap.fromTo(roll, { y: from }, { y: to, duration: secs * (ctx.FAST || 1), ease: 'none' });
   await ctx.wait(secs * 1000);
   tw.progress(1).kill();
+  crowd.gather();
+  await music?.finale(); // redoble… y acorde final
   gsap.fromTo(end, { scale: 0.6 }, { scale: 1, duration: 0.8, ease: 'back.out(2)' });
   window.confetti?.({ particleCount: 160, spread: 120, origin: { y: 0.55 } });
   await ctx.sleep(6000);
+  music?.stop(2);
+  crowd.stop();
   await gsap.to(el, { opacity: 0, duration: 1 });
   el.classList.remove('on');
   el.innerHTML = '';
