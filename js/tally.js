@@ -79,10 +79,24 @@ export function maybeJoke(name) {
 }
 export const clearPops = () => { const el = document.getElementById('pops'); if (el) el.innerHTML = ''; };
 
+// ---------- monigotes: la cara del jugador encima de un cuerpo de palitos animado ----------
+// mood: 'idle' (balanceo), 'dance' (mientras se suman puntos), 'cheer' (brazos arriba y saltos), 'sad' (cabizbajo).
+export function monoHtml(ctx, pid, mood = 'idle', color = '#888') {
+  const head = ctx.avatar ? ctx.avatar(pid) : '<span class="ava none">?</span>';
+  const delay = -((pid.length * 37 + pid.charCodeAt(0) * 13) % 100) / 100; // cada uno a su ritmo
+  return `<span class="mono ${mood}" data-pid="${esc(pid)}" style="--c:${color};--d:${delay}s"><span class="mono-head">${head}</span>`
+    + `<svg class="mono-body" viewBox="-10 0 60 46" aria-hidden="true">`
+    + '<line class="arm l" x1="20" y1="8" x2="0" y2="24"/><line class="arm r" x1="20" y1="8" x2="40" y2="24"/>'
+    + '<line class="leg l" x1="20" y1="25" x2="11" y2="44"/><line class="leg r" x1="20" y1="25" x2="29" y2="44"/>'
+    + '<line class="torso" x1="20" y1="5" x2="20" y2="26"/></svg><span class="mono-fx"></span></span>';
+}
+export const setMood = (els, mood) => [].concat(els).forEach((el) => { if (el) el.className = `mono ${mood}`; });
+const mobHtml = (ctx, list, color) => `<div class="mob">${list.map((r) => monoHtml(ctx, r.pid, 'idle', color)).join('')}</div>`;
+
 // ---------- barras con eje en el cero ----------
 // La altura es proporcional a los puntos (sin mínimo fijo) y lo negativo baja por debajo de la línea del cero.
 // stacks[ti] = lista de segmentos [{ v, label }] (en la ronda, uno; en la suma final, uno por ronda).
-export function barsHtml(teams, stacks, { acc = null } = {}) {
+export function barsHtml(teams, stacks, { acc = null, mobs = null } = {}) {
   const posSum = stacks.map((l) => l.reduce((a, x) => a + Math.max(0, x.v), 0));
   const negSum = stacks.map((l) => l.reduce((a, x) => a + Math.max(0, -x.v), 0));
   const maxPos = Math.max(0, ...posSum);
@@ -92,7 +106,7 @@ export function barsHtml(teams, stacks, { acc = null } = {}) {
   return `<div class="t-bars">${teams.map((t, ti) => `<div class="t-col" style="--c:${t.color}">
       <div class="crown"></div>
       <div class="plot">
-        <div class="pos" style="height:${posPct}%"><div class="num">?</div></div>
+        <div class="pos" style="height:${posPct}%">${mobs ? mobs[ti] || '' : ''}<div class="num">?</div></div>
         <div class="zero"></div>
         <div class="neg" style="height:${100 - posPct}%"></div>
       </div>
@@ -107,8 +121,9 @@ export function addSeg(col, v, label, maxes) {
   const seg = document.createElement('div');
   seg.className = `seg ${neg ? 'neg' : ''}`;
   seg.innerHTML = label ? `<span>${label}</span>` : '';
-  if (neg) area.append(seg); else area.insertBefore(seg, area.querySelector('.num'));
-  const pct = 82 * (neg ? (maxNeg ? -v / maxNeg : 0) : maxPos ? v / maxPos : 0); // 18 % libre para la cifra
+  if (neg) area.append(seg); else area.insertBefore(seg, area.querySelector('.mob') || area.querySelector('.num'));
+  const room = col.querySelector('.mob') ? 52 : 82; // lo que queda libre, para la cifra (y los monigotes)
+  const pct = room * (neg ? (maxNeg ? -v / maxNeg : 0) : maxPos ? v / maxPos : 0);
   window.gsap.fromTo(seg, { height: '0%' }, { height: `${pct}%`, duration: 1.2, ease: 'power2.out' });
   return seg;
 }
@@ -211,7 +226,7 @@ export async function runTally(ctx, round, roundNo) {
       const row = document.createElement('div');
       row.className = `t-row ${r.pts < 0 ? 'neg' : ''} ${i === list.length - 1 && r.pts > 0 ? 'best' : ''}`;
       row.style.width = `${w}%`;
-      row.innerHTML = `${ctx.avatar ? ctx.avatar(r.pid) : ''}<b>${esc(r.n)}</b><i>${sign(r.pts)}</i><em>${esc(tags[r.pid] || '')}</em>`;
+      row.innerHTML = `${monoHtml(ctx, r.pid, 'idle', t.color)}<b>${esc(r.n)}</b><i>${sign(r.pts)}</i><em>${esc(tags[r.pid] || '')}</em>`;
       $('#tPyr').append(row);
       gsap.from(row, { y: -260, opacity: 0, duration: 0.5, ease: 'bounce.out' });
       if (r.pts < 0) sfx.wrong(); else sfx.tick();
@@ -229,7 +244,9 @@ export async function runTally(ctx, round, roundNo) {
     const line = voicedTpl(tpl, { best: best.n, bt: tags[best.pid], bp: spokenPts(best.pts), worst: worst?.n, wp: worst ? spokenPts(worst.pts) : '', wt });
     const rowsEl = [...document.querySelectorAll('#tPyr .t-row')];
     gsap.fromTo(rowsEl[rowsEl.length - 1], { scale: 1 }, { scale: 1.08, duration: 0.3, yoyo: true, repeat: 1 });
-    if (worst) setTimeout(() => rowsEl[0] && gsap.fromTo(rowsEl[0], { x: -10 }, { x: 10, duration: 0.06, repeat: 7, yoyo: true, clearProps: 'x' }), 1600 * ctx.FAST);
+    // el mejor lo celebra; el peor, cabizbajo (y los demás, a su aire)
+    if (list.length === 1 || best.pts > 0) setMood(rowsEl[rowsEl.length - 1].querySelector('.mono'), 'cheer');
+    if (worst) setTimeout(() => { setMood(rowsEl[0]?.querySelector('.mono'), 'sad'); rowsEl[0] && gsap.fromTo(rowsEl[0], { x: -10 }, { x: 10, duration: 0.06, repeat: 7, yoyo: true, clearProps: 'x' }); }, 1600 * ctx.FAST);
     await say(line);
     await say(voicedTpl(pick(worst ? PYR_JOKES : PYR_SOLO), { best: best.n, worst: worst?.n, team: lower(t.name) }));
     await ctx.waitSpace(k < withPlayers.length - 1 ? 'ver el siguiente equipo' : 'ver los puntos de la ronda');
@@ -240,9 +257,10 @@ export async function runTally(ctx, round, roundNo) {
   const winners = teams.map((_, ti) => ti).filter((ti) => totals[ti] === top);
   const stacks = totals.map((v) => [{ v }]);
   const maxes = maxesOf(stacks);
-  stage.innerHTML = `<h2 class="t-cmp">📊 Los puntos de la ronda</h2>${barsHtml(teams, stacks, { acc: teams.map((_, ti) => scores[ti] - totals[ti]) })}<p class="t-say" id="tSay"></p>`;
+  stage.innerHTML = `<h2 class="t-cmp">📊 Los puntos de la ronda</h2>${barsHtml(teams, stacks, { acc: teams.map((_, ti) => scores[ti] - totals[ti]), mobs: perTeam.map((l, ti) => mobHtml(ctx, [...l].reverse(), teams[ti].color)) })}<p class="t-say" id="tSay"></p>`;
   gsap.from('.t-cmp', { scale: 0.3, opacity: 0, duration: 0.6, ease: 'back.out(2)' });
   const cols = [...document.querySelectorAll('.t-col')];
+  const monos = (ti) => [...cols[ti].querySelectorAll('.mono')];
   await say('Veamos los puntos de esta ronda.');
   for (let ti = 0; ti < teams.length; ti++) {
     const col = cols[ti];
@@ -252,12 +270,14 @@ export async function runTally(ctx, round, roundNo) {
     const pre = say(ti === 0 ? voicedTpl('{team} suman un total de…', { team: teams[ti].name })
       : voicedTpl(ti === teams.length - 1 && ti > 1 ? 'Y por último, {team}…' : 'Y ahora, {team}…', { team: lower(teams[ti].name) }));
     sfx.drumroll(1.2);
+    setMood(monos(ti), 'dance'); // bailan mientras sube su barra
     addSeg(col, totals[ti], '', maxes);
     gsap.to(o, { v: totals[ti], duration: 1.2, ease: 'power2.out', onUpdate: () => { num.textContent = Math.round(o.v); } });
     await Promise.all([pre, sleep(1500)]);
     num.textContent = totals[ti];
     gsap.fromTo(num, { scale: 1.6 }, { scale: 1, duration: 0.4, ease: 'back.out(2)' });
     if (totals[ti] < 0) { sfx.wrong(); gsap.fromTo(col, { x: -10 }, { x: 10, duration: 0.06, repeat: 5, yoyo: true, clearProps: 'x' }); } else sfx.correct();
+    setMood(monos(ti), totals[ti] < 0 ? 'sad' : 'idle');
     await say(voicedTpl(ti === 0 ? '¡{pts}!' : 'Con un total de {pts}.', { pts: spokenPts(totals[ti]) }));
   }
   // ganador de la ronda
@@ -267,6 +287,8 @@ export async function runTally(ctx, round, roundNo) {
     await sleep(1500);
   }
   winners.forEach((ti) => { cols[ti].querySelector('.crown').textContent = '👑'; cols[ti].classList.add('win'); });
+  // los ganadores lo celebran; los demás, cabizbajos (si hay más de un equipo)
+  teams.forEach((_, ti) => setMood(monos(ti), winners.includes(ti) ? 'cheer' : teams.length > 1 ? 'sad' : 'idle'));
   gsap.from('.t-col.win .crown', { y: -120, opacity: 0, duration: 0.8, ease: 'bounce.out' });
   if (top > 0) window.confetti?.({ particleCount: 120, spread: 90, origin: { y: 0.6 } });
   sfx.fanfare?.();
@@ -311,8 +333,8 @@ export async function runFinal(ctx, ledger) {
   publish({ phase: 'final-recap', lines: lines.map((l) => ({ title: l.round.title, best: l.best.n, worst: l.worst?.n || '' })) });
   stage.innerHTML = `<div class="f-recap">${lines.map((l) => `<div class="f-line">
       <span class="f-round">${ROUND_ICON[l.round.id] || ''} ${esc(l.round.title)}</span>
-      <span class="f-best" style="--c:${TEAMS[l.best.t].color}">🏅 ${ctx.avatar ? ctx.avatar(l.best.pid) : ''}<b>${esc(l.best.n)}</b> ${sign(l.best.pts)} <em>${esc(l.bestTag)}</em></span>
-      ${l.worst ? `<span class="f-worst" style="--c:${TEAMS[l.worst.t].color}">🤡 ${ctx.avatar ? ctx.avatar(l.worst.pid) : ''}<b>${esc(l.worst.n)}</b> ${sign(l.worst.pts)} <em>${esc(l.worstTag)}</em></span>` : '<span></span>'}
+      <span class="f-best" style="--c:${TEAMS[l.best.t].color}">🏅 ${monoHtml(ctx, l.best.pid, 'cheer', TEAMS[l.best.t].color)}<b>${esc(l.best.n)}</b> ${sign(l.best.pts)} <em>${esc(l.bestTag)}</em></span>
+      ${l.worst ? `<span class="f-worst" style="--c:${TEAMS[l.worst.t].color}">🤡 ${monoHtml(ctx, l.worst.pid, 'sad', TEAMS[l.worst.t].color)}<b>${esc(l.worst.n)}</b> ${sign(l.worst.pts)} <em>${esc(l.worstTag)}</em></span>` : '<span></span>'}
     </div>`).join('')}</div>`;
   for (const el of document.querySelectorAll('.f-line')) {
     gsap.from(el.querySelector('.f-round'), { x: -200, opacity: 0, duration: 0.4 });
@@ -335,7 +357,12 @@ export async function runFinal(ctx, ledger) {
   const running = teams.map((_, ti) => perRound.map((_, r) => perRound.slice(0, r + 1).reduce((a, x) => a + x[ti], 0)));
   const maxes = [Math.max(0, ...running.flat()), Math.max(0, ...running.flat().map((v) => -v))];
   $('#tKicker').textContent = '🧮 LA SUMA DE TODAS LAS RONDAS';
-  stage.innerHTML = `<div class="f-stack">${barsHtml(teams, [[{ v: maxes[0] }, { v: -maxes[1] }]])}</div>`;
+  const teamPids = teams.map((_, ti) => {
+    const seen = new Map();
+    for (const round of ledger) for (const [pid, r] of Object.entries(round.players)) if (r.t === ti) seen.set(pid, { pid });
+    return [...seen.values()];
+  });
+  stage.innerHTML = `<div class="f-stack">${barsHtml(teams, [[{ v: maxes[0] }, { v: -maxes[1] }]], { mobs: teamPids.map((l, ti) => mobHtml(ctx, l, teams[ti].color)) })}</div>`;
   speak('Y ahora, la suma de todas las rondas.');
   const cols = [...document.querySelectorAll('.f-stack .t-col')];
   const segs = cols.map((col) => {
@@ -346,7 +373,7 @@ export async function runFinal(ctx, ledger) {
     return { pos, neg };
   });
   const acc = teams.map(() => ({ v: 0 }));
-  const pctOf = (v) => `${82 * (v >= 0 ? (maxes[0] ? v / maxes[0] : 0) : maxes[1] ? -v / maxes[1] : 0)}%`;
+  const pctOf = (v) => `${52 * (v >= 0 ? (maxes[0] ? v / maxes[0] : 0) : maxes[1] ? -v / maxes[1] : 0)}%`;
   for (let r = 0; r < ledger.length; r++) {
     cols.forEach((col, ti) => {
       const v = perRound[r][ti];
@@ -359,13 +386,14 @@ export async function runFinal(ctx, ledger) {
       col.querySelector('.f-chips').append(chip);
       gsap.from(chip, { scale: 0, opacity: 0, duration: 0.4, ease: 'back.out(2)' });
       if (v < 0) gsap.fromTo(col, { x: -10 }, { x: 10, duration: 0.06, repeat: 5, yoyo: true, clearProps: 'x' });
+      setMood([...col.querySelectorAll('.mono')], v < 0 ? 'sad' : 'dance'); // bailan si la ronda sumó
       const num = col.querySelector('.num');
       gsap.to(acc[ti], { v: now, duration: 0.9, overwrite: true, onUpdate: () => { num.textContent = Math.round(acc[ti].v); } });
     });
     sfx.tick();
     await sleep(1500);
   }
-  cols.forEach((col, ti) => { gsap.killTweensOf(acc[ti]); col.querySelector('.num').textContent = finals[ti]; });
+  cols.forEach((col, ti) => { gsap.killTweensOf(acc[ti]); col.querySelector('.num').textContent = finals[ti]; setMood([...col.querySelectorAll('.mono')], 'idle'); });
   sfx.drumroll(1.6);
   await sleep(2000);
   return finals;

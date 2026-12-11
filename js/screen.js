@@ -641,9 +641,12 @@ async function intro(kicker, title, { big = false, color = null, team = null } =
   el.classList.remove('on');
 }
 
+// Marcador de arriba en todas las rondas: puntos y, al lado, las caras de quienes forman cada equipo.
 function renderMiniScores(sel = '#miniScores') {
-  $(sel).innerHTML = TEAMS.slice(0, settings.teams)
-    .map((t, ti) => `<span class="chip" style="--c:${t.color}">${t.emoji} ${scores[ti]}</span>`).join('');
+  $(sel).innerHTML = TEAMS.slice(0, settings.teams).map((t, ti) => {
+    const faces = activePlayers().filter(([, p]) => p.team === ti).map(([pid]) => avatar(pid, 'face')).join('');
+    return `<span class="chip" style="--c:${t.color}">${faces ? `<span class="faces">${faces}</span>` : ''}${t.emoji} ${scores[ti]}</span>`;
+  }).join('');
 }
 
 async function playQuestion(i) {
