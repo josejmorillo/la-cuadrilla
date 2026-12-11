@@ -7,6 +7,7 @@ import { contentKeys, classifyGuess, maskHtml, key, LOCK_MS, FAIL_PENALTY, WORDS
 import { renderMusicPhase, stopMusicPad } from './music-pad.js';
 import { renderSleighPhase, stopSleighPad } from './sleigh-pad.js';
 import { initPhotoPad, photoButtonHtml } from './photo-pad.js';
+import { initReactPad, syncReactBar } from './react-pad.js';
 
 const gsap = window.gsap;
 const $ = (s) => document.querySelector(s);
@@ -23,6 +24,7 @@ let myPhoto = null; // foto propia (data URL) si se la ha hecho
 
 function view(id) {
   document.querySelectorAll('.pv').forEach((v) => v.classList.toggle('active', v.id === id));
+  syncReactBar(state && state.phase !== 'lobby' && me ? id : ''); // reacciones: solo en partida y mirando
 }
 
 function msg(emoji, text, sub = '') {
@@ -203,8 +205,8 @@ const wordsOf = (st) => Object.entries(st.words || {}).filter(([, v]) => v).map(
 const hintsOf = (st) => Object.values(st.hints || {}).map((h) => [Number(h[0]), Number(h[1])]);
 
 function renderWatch(rival) {
+  $('#vWatch').classList.toggle('rival', rival); // antes de view(): la barra de reacciones solo sale al rival
   view('vWatch');
-  $('#vWatch').classList.toggle('rival', rival);
   $('#wTitle').textContent = rival ? '🤫 Ni una palabra' : '✍️ ¡Escribe qué es!';
   $('#wSub').innerHTML = rival
     ? `${esc(state.drawerName)} tiene que dibujar <b>${esc(state.prompt)}</b>`
@@ -454,6 +456,8 @@ function render() {
       return msg('⏸️', 'Un respiro', state.next ? `Cuando estéis listos: <b>${esc(state.next)}</b>` : 'Cuando estéis listos… ¡el gran final!');
     case 'final-recap':
       return msg('🏆', 'Lo mejor y lo peor', 'Mira la pantalla… y reza para no salir abajo');
+    case 'credits':
+      return msg('🎬', 'Créditos', 'Mira la pantalla: sales en el reparto');
     case 'final': {
       const win = Object.values(state.winners || {}).includes(me.team);
       const sc = Object.values(state.scores || {});
@@ -500,6 +504,7 @@ async function start() {
   sessionStorage.setItem(k, pid);
   watchMe();
   initPhotoPad({ net, base, getPid: () => pid, getTeam: () => me?.team ?? 0 });
+  initReactPad({ net, base, getPid: () => pid });
   let unsubPhoto = null;
   const watchPhoto = () => { unsubPhoto?.(); unsubPhoto = net.onValue(`${base}/photos/${pid}`, (v) => { myPhoto = v || null; render(); }); };
   watchPhoto();

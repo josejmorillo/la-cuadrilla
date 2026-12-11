@@ -15,6 +15,8 @@ import { roundMusic } from './round-music.js';
 import { roundSleigh } from './round-sleigh.js';
 import { initBots } from './bots.js';
 import { pickQuestions, markPlayed } from './quiz-pick.js';
+import { runCredits, forget, notQuote } from './credits.js';
+import { initReactions } from './react-screen.js';
 
 const gsap = window.gsap;
 const $ = (s) => document.querySelector(s);
@@ -217,7 +219,7 @@ function voiceLines() {
       ['frases del concurso', [
         '¡Atención, atención! ¡Siguiente ronda!',
         ...plan.map((id, i) => `RONDA ${i + 1}. ${ROUNDS[id].title}`),
-        ...teams.map((t) => `TURNO DE. ${t.name.toUpperCase()}`),
+        ...teams.map((t) => `¡Turno de ${lowerTeam(t.name)}!`),
         ...teams.map((t) => `¡Ganan ${t.name}!`), '¡Empate!',
       ]],
       ['chistes de preguntas y recuento', parts([...(on('quiz') ? quizVoice('quiz') : []), ...tallyVoice()])],
@@ -465,6 +467,8 @@ async function initLobby() {
     photos = v || {};
     if (!running) renderTeams();
   });
+  // reacciones de los móviles (👏 🍅 💩…) volando por la pantalla
+  initReactions({ net, base, avatar: (pid) => avatar(pid), player: (pid) => players[pid] });
 
   show('lobby');
   publish({ phase: 'lobby' });
@@ -505,9 +509,10 @@ async function startGame(only = null) {
   scores = [0, 0, 0];
   pstats = {};
   ledger = [];
+  forget(); // frases para los créditos: solo las de esta partida
   if (settings.voice) preload(voiceNames()); // nombres de los que juegan: pocos caracteres y se reutilizan en todos los chistes
   // Preguntas: siempre con la voz del navegador (decisión 2026-12-11: los créditos de ElevenLabs, para los chistes).
-  if (settings.rounds.quiz && ids.includes('quiz')) browserVoiceFor(questions.map((q) => q.q));
+  if (settings.rounds.quiz && ids.includes('quiz')) { browserVoiceFor(questions.map((q) => q.q)); notQuote(questions.map((q) => q.q)); }
   await Promise.all(['answers', 'draw', 'drawCtl', 'guess', 'music', 'sleigh', 'sleighLive'].map((k) => net.remove(`${base}/${k}`)));
 
   for (let r = 0; r < plan.length && running; r++) {
@@ -595,7 +600,8 @@ async function waitSpace(what = 'seguir') {
 
 // Cortinilla. big = anuncio "a bombo y platillo" de una ronda nueva; color = turno de equipo.
 // team: índice de equipo → enseña las caras de sus miembros debajo del título (turnos de equipo)
-async function intro(kicker, title, { big = false, color = null, team = null } = {}) {
+// say: lo que dice el presentador (por defecto, el rótulo tal cual)
+async function intro(kicker, title, { big = false, color = null, team = null, say = null } = {}) {
   const el = $('#intro');
   $('#introFaces')?.remove();
   el.style.setProperty('--intro-c', color || 'var(--cream)');
@@ -624,7 +630,7 @@ async function intro(kicker, title, { big = false, color = null, team = null } =
     }
   }
   sfx.whoosh();
-  speak(`${kicker}. ${title}`, settings.voice);
+  speak(say || `${kicker}. ${title}`, settings.voice);
   const tl = gsap.timeline();
   tl.fromTo(el, { clipPath: 'circle(0% at 50% 50%)' }, { clipPath: 'circle(150% at 50% 50%)', duration: 0.7, ease: 'power3.in' })
     .from('#introKicker', { y: 60, opacity: 0, duration: 0.4 })
@@ -885,6 +891,13 @@ async function showFinal() {
     if (Date.now() < end) requestAnimationFrame(frame);
   })();
   setTimeout(() => confetti({ particleCount: 250, spread: 160, origin: { y: 0.4 } }), 1200);
+  // y los créditos, como en el cine (Espacio: antes / salta al FIN)
+  await wait(10000);
+  if (running) {
+    publish({ phase: 'credits', scores: s, winners });
+    const cast = activePlayers().map(([pid, p]) => ({ pid, n: p.name, t: p.team }));
+    await runCredits({ avatar: (pid) => avatar(pid), wait, sleep, FAST }, { players: cast, ledger, winners, teams: TEAMS.slice(0, settings.teams) });
+  }
   running = false;
 }
 

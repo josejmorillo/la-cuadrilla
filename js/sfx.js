@@ -1,5 +1,6 @@
 // Efectos de sonido sintetizados con WebAudio (sin ficheros). Requiere un clic previo (unlockAudio).
 import { speakParts } from './voice.js';
+import { remember } from './credits.js';
 
 let ctx;
 
@@ -83,6 +84,7 @@ function browserSpeak(text) {
 // Con ElevenLabs configurado (panel 🎙️ de la pantalla) usa la voz expresiva; si no, la del navegador.
 // Devuelve una promesa que se cumple al acabar de hablar (undefined si la voz está desactivada).
 export function speak(text, enabled = true) {
+  remember(text); // para citarlo en los créditos (también sin voz: entonces sale escrito)
   if (!enabled) return undefined;
   return speakParts(text, browserSpeak);
 }

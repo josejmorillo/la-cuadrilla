@@ -117,10 +117,9 @@ const TAP = {
 };
 export const tapLabel = (grade) => pick(`tap-${grade}`, TAP[grade] || TAP.x);
 
-// Explicación de la ronda (una vez, antes del primer equipo). act = qué enseña la demo en ese paso.
+// Explicación de la ronda (una vez, antes del primer equipo), versión corta: 2 frases (antes eran 4, ~26 s).
+// act = qué enseña la demo en ese paso.
 export const TUTORIAL = [
-  { act: 'notes', text: 'Cada uno tendrá un instrumento en el móvil. Tocad cuando la bola llegue al aro dorado.' },
-  { act: 'perfect', text: 'Centrada en el aro: perfecto. Las estrellas, todo el equipo a la vez.' },
-  { act: 'notes', text: voiced('Importante: los primeros golpes son de prueba. No puntúan, pero sincronizan vuestros móviles: [serious] tocad todos.') },
-  { act: 'notes', text: voiced('El móvil, solo para tocar; los ojos, en la pantalla. Y el volumen, arriba. [mischievously] Suerte.') },
+  { act: 'perfect', text: 'Cada uno, un instrumento en el móvil: tocad cuando la bola llegue al aro. Las estrellas, todos a la vez.' },
+  { act: 'notes', text: voiced('Los primeros golpes son de prueba: no puntúan, pero sincronizan los móviles. [mischievously] Ojos en la pantalla y suerte.') },
 ];

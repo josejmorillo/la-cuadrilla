@@ -155,9 +155,9 @@ test('bots: 2 equipos de 3 simulados juegan la ronda de dibujo sola', async ({ p
   await page.waitForSelector('#drawStamp.on', { timeout: 60_000 });
   await page.screenshot({ path: `${SHOTS}/b1-resultado-bots.png` });
   await page.waitForSelector('#tally.active', { timeout: 120_000 });
-  await expect(page.locator('.t-row')).toHaveCount(3, { timeout: 10_000 }); // primer equipo: sus 3 jugadores en pirámide
+  await expect(page.locator('.t-row')).toHaveCount(6, { timeout: 10_000 }); // recuento en una pantalla: los 3 de cada equipo
   await page.screenshot({ path: `${SHOTS}/b2-recuento-bots.png` });
-  await page.waitForSelector('.t-cmp', { timeout: 20_000 }); // y la comparación de barras
+  await page.waitForSelector('.t-tcol.win', { timeout: 20_000 }); // y el ganador de la ronda
   await page.screenshot({ path: `${SHOTS}/b3-barras-bots.png` });
   await page.waitForSelector('#final.active', { timeout: 40_000 });
   await page.click('#againBtn');

@@ -29,7 +29,7 @@ export async function roundMusic(ctx) {
       if (!members.length) continue;
       const team = TEAMS[ti];
       publish({ phase: 'music-team', team: ti });
-      await intro('TURNO DE', team.name.toUpperCase(), { color: team.color, team: ti });
+      await intro('TURNO DE', team.name.toUpperCase(), { color: team.color, team: ti, say: `¡Turno de ${team.name.replace(/^L(os|as) /, 'l$1 ')}!` });
       if (!isRunning()) return;
 
       const ids = members.map(([id]) => id);
@@ -53,7 +53,7 @@ export async function roundMusic(ctx) {
       lanes.draw(-beatAt(song, 0), {});
       gsap.from('#musicInfo', { y: 40, opacity: 0, duration: 0.5 });
       speak(`¡La orquesta de ${team.name}! Tocad en el móvil, mirad la pantalla.`);
-      await wait(fast ? 25000 : 9000); // wait() ya se acelera con ?fast
+      await wait(fast ? 25000 : 6000); // wait() ya se acelera con ?fast
       if (!isRunning()) return;
 
       // 2) actuación en directo

@@ -749,3 +749,75 @@ body.pad {
 .t-pyr.dense .t-row i { grid-row: auto; font-size: min(clamp(1.2rem, 2.8vw, 2.8rem), calc(var(--rh) * .7)); }
 .t-pyr.dense .t-row em { order: 1; text-align: left; }
 .t-pyr.dense .t-row i { order: 2; }
+
+/* recuento en una pantalla (tally.js runTally): una columna por equipo, jugadores del mejor al peor y el total abajo */
+.t-board { flex: 1; width: 100%; max-width: 1700px; box-sizing: border-box; padding: 0 1vw; min-height: 0; display: grid;
+  grid-template-columns: repeat(var(--teams), minmax(0, 1fr)); gap: 2vw;
+  /* alto para la lista: ~47vh (con el texto de #tSay debajo, sin voz, ~37vh); el resto, título, cuadrilla y total */
+  --list: 47vh; --rh: min(8vh, calc((var(--list) - (var(--rows) - 1) * .8vh) / var(--rows))); --fs: min(calc(var(--rh) * .42), calc(8vw / var(--teams))); }
+.t-board.with-say { --list: 37vh; }
+.t-tcol { display: flex; flex-direction: column; justify-content: center; min-height: 0; min-width: 0; gap: 1.6vh; }
+.t-tcol h3 { margin: 0; line-height: 1.1; text-align: center; font-family: var(--display); font-weight: 400; color: var(--c); font-size: min(4.6vh, calc(11vw / var(--teams)));
+  text-shadow: 4px 4px 0 var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; }
+/* misma altura en todas las columnas (la del equipo más largo), para que los totales queden alineados */
+.t-list { flex: none; height: calc(var(--rows) * var(--rh) + (var(--rows) - 1) * .8vh); display: flex; flex-direction: column; gap: .8vh; }
+.t-board .t-row { width: 100%; box-sizing: border-box; height: var(--rh); max-height: none; flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: 1fr 1fr; column-gap: .5em; row-gap: 0; padding: 0 .6em 0 .3em; font-size: var(--fs); border-width: 3px; box-shadow: 4px 4px 0 var(--ink); }
+.t-board .t-row .ava { grid-column: 1; grid-row: 1 / span 2; align-self: center; width: calc(var(--rh) * .78); height: calc(var(--rh) * .78); border-width: 2px; font-size: .8em; }
+.t-board .t-row b { grid-column: 2; grid-row: 1; align-self: end; font-size: 1em; line-height: 1.05; }
+.t-board .t-row em { grid-column: 2; grid-row: 2; align-self: start; font-size: .62em; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.t-board .t-row i { grid-column: 3; grid-row: 1 / span 2; align-self: center; font-size: 1.3em; }
+.t-board .t-row.best { box-shadow: 4px 4px 0 var(--ink), 0 0 0 4px var(--gold); }
+.t-board .t-row.worst { filter: saturate(.45) brightness(.85); box-shadow: 4px 4px 0 var(--ink), 0 0 0 4px #ff5964; }
+.t-foot { flex: none; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; column-gap: 1.2vw; }
+.t-foot .mob { display: flex; justify-content: center; align-items: flex-end; height: 8vh; width: 100%; }
+.t-foot .mob .mono { --h: min(8vh, calc(88vw / var(--teams) / var(--n) / .66)); margin: 0 calc(var(--h) * .05); }
+.t-sum { display: flex; align-items: center; justify-content: center; gap: .25em; height: min(8vh, calc(12vw / var(--teams))); }
+.t-sum .num { font-family: var(--display); font-weight: 400; color: var(--c); font-size: min(8vh, calc(10vw / var(--teams))); line-height: 1; text-shadow: 4px 4px 0 var(--ink); }
+.t-sum .num.neg { color: #ff8a8f; }
+.t-sum .crown { font-size: min(6vh, calc(7vw / var(--teams))); }
+.t-tcol .acc { font-weight: 800; opacity: .85; font-size: min(2.4vh, calc(4.5vw / var(--teams))); }
+.t-tcol.win h3 { text-shadow: 4px 4px 0 var(--ink), 0 0 18px var(--gold); }
+
+/* créditos finales (credits.js): suben de abajo arriba como en el cine */
+.credits { position: fixed; inset: 0; z-index: 60; display: none; overflow: hidden; background: radial-gradient(ellipse at 50% 40%, #1d2b24, #050807 75%); color: var(--cream); }
+.credits.on { display: block; }
+.cr-roll { position: absolute; left: 50%; top: 0; width: min(86vw, 1000px); margin-left: calc(min(86vw, 1000px) / -2); display: flex; flex-direction: column; align-items: center; gap: 6vh; text-align: center; padding-bottom: 10vh; }
+.cr-title { font-family: var(--display); color: var(--gold); font-size: min(14vh, 11vw); text-shadow: 6px 6px 0 var(--velvet); line-height: 1; }
+.cr-sub { font-weight: 800; letter-spacing: .4em; text-transform: uppercase; font-size: min(3vh, 2.4vw); margin-top: -4vh; opacity: .8; }
+.cr-block { display: flex; flex-direction: column; align-items: center; gap: 2.5vh; width: 100%; }
+.cr-role { font-weight: 800; letter-spacing: .3em; text-transform: uppercase; font-size: min(2.6vh, 2.2vw); opacity: .75; }
+.cr-name { font-family: var(--display); font-size: min(4.4vh, 3.4vw); }
+.cr-champs { font-family: var(--display); font-size: min(8vh, 6vw); text-shadow: 5px 5px 0 var(--ink); }
+.cr-card { display: flex; align-items: center; gap: 2.5vw; width: 100%; text-align: left; }
+.cr-card + .cr-card { margin-top: 2vh; }
+.cr-card:nth-of-type(even) { flex-direction: row-reverse; text-align: right; }
+.cr-card:nth-of-type(even) .cr-txt { align-items: flex-end; }
+.cr-face .ava { width: min(17vh, 13vw); height: min(17vh, 13vw); border-width: 5px; box-shadow: 0 0 0 4px var(--c), 6px 6px 0 6px var(--ink); font-size: min(6vh, 5vw); }
+.cr-txt { display: flex; flex-direction: column; gap: .8vh; min-width: 0; }
+.cr-txt b { font-family: var(--display); font-weight: 400; color: var(--c); font-size: min(6vh, 4.6vw); line-height: 1; text-shadow: 4px 4px 0 var(--ink); }
+.cr-titles { font-weight: 800; color: var(--gold); font-size: min(2.8vh, 2.2vw); }
+.cr-txt q { font-style: italic; font-size: min(3vh, 2.3vw); opacity: .92; quotes: '«' '»'; }
+.cr-note { font-style: italic; font-size: min(2.8vh, 2.2vw); opacity: .7; max-width: 80%; margin: 0; }
+.cr-end { font-family: var(--display); color: var(--gold); font-size: min(16vh, 12vw); text-shadow: 6px 6px 0 var(--velvet); display: flex; flex-direction: column; align-items: center; line-height: 1; margin-top: 10vh; }
+.cr-end small { font-size: .3em; color: var(--cream); text-shadow: none; margin-top: 2vh; }
+
+/* reacciones en el proyector (react-screen.js) */
+.react-layer { position: fixed; inset: 0; z-index: 70; pointer-events: none; overflow: hidden; }
+.react-fly { position: absolute; bottom: -2vh; display: flex; flex-direction: column; align-items: center; gap: .3vh; will-change: transform; }
+.rf-e { font-size: min(9vh, 7vw); line-height: 1; filter: drop-shadow(3px 3px 0 rgba(0, 0, 0, .5)); }
+.rf-who { display: flex; align-items: center; gap: .3em; background: var(--c); color: var(--ink); border: 3px solid var(--ink); border-radius: 99px; padding: .1em .55em .1em .15em;
+  font-size: min(2.2vh, 1.7vw); box-shadow: 3px 3px 0 var(--ink); white-space: nowrap; }
+.rf-who .ava { width: 1.9em; height: 1.9em; border-width: 2px; }
+.rf-who b { font-family: var(--display); font-weight: 400; }
+.react-rain { position: absolute; left: 50%; top: 40%; translate: -50% -50%; font-family: var(--display); font-size: min(11vh, 8vw); color: var(--gold);
+  text-shadow: 6px 6px 0 var(--velvet), 0 0 30px rgba(0, 0, 0, .6); white-space: nowrap; }
+
+/* barra de reacciones en el móvil (react-pad.js): abajo, solo mientras se mira */
+.react-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; display: none; justify-content: space-around; gap: 4px;
+  padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); background: rgba(10, 14, 12, .88); border-top: 3px solid var(--team, var(--gold)); backdrop-filter: blur(6px); }
+.react-bar.on { display: flex; }
+.react-bar button { flex: 1; max-width: 64px; aspect-ratio: 1; font-size: 30px; line-height: 1; border: 3px solid var(--ink); border-radius: 16px; background: var(--cream);
+  box-shadow: 3px 3px 0 var(--ink); touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; padding: 0; }
+.react-bar button:active { box-shadow: 1px 1px 0 var(--ink); translate: 2px 2px; }
+body.with-react .pv.active { padding-bottom: 92px; }
