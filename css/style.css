@@ -860,3 +860,24 @@ body.with-react .pv.active { padding-bottom: 92px; }
 .cr-roll { z-index: 1; }
 .cr-dancer { position: absolute; translate: -50% 0; }
 .cr-dancer .mono { --h: min(16vh, 10vw, calc(220vh / var(--n, 8))); } /* cuantos más, más pequeños: caben por carril */
+
+/* --- MÍMICA: escenario en lugar del lienzo (mismo hueco que .easel) y móviles --- */
+.mime-stage { display: grid; place-items: end center; overflow: hidden; border: 8px solid var(--ink); border-radius: 14px; box-shadow: 14px 14px 0 #000;
+  background: radial-gradient(ellipse 45% 70% at 50% 100%, rgba(255, 236, 170, .55), rgba(255, 236, 170, .08) 70%, transparent 72%), linear-gradient(#3a0f17, #1a0609); }
+.mime-actor { position: absolute; inset: auto 0 6% 0; display: flex; justify-content: center; }
+.mime-actor .mono { --h: min(40vh, 26vw); }
+#mimeToast { top: 20%; } /* debajo del cartel; el mimo empieza más abajo */
+.mime-sign { position: absolute; top: 5%; left: 50%; translate: -50% 0; max-width: 90%; text-align: center; font-family: var(--display); font-size: clamp(1.2rem, 3vw, 3rem); line-height: 1.05;
+  color: var(--gold); text-shadow: 4px 4px 0 var(--ink); }
+.mime-sign:empty { display: none; }
+#mime .joke { margin-top: 0; }
+#mime .draw-side { gap: 1.2vh; width: 34vw; }
+#mime .draw-timer { font-size: clamp(2.5rem, 6vw, 6.5rem); }
+#vWatch.mime #wCanvas { display: none; }
+.mp-tips { list-style: none; width: 100%; display: flex; flex-direction: column; gap: 6px; font-weight: 700; font-size: .95rem; }
+.mp-tips li { background: rgba(255, 255, 255, .08); border-radius: 10px; padding: .45em .7em; }
+#vMime .mask { margin-block: 4px; }
+/* MÍMICA: con 5 rondas la fila del lobby se ajusta (menos hueco; en pantallas estrechas, dos líneas) */
+.rounds-row { gap: .7vw; }
+#qGroup { max-width: 6.5em; }
+@media (max-width: 1180px) { .panel.round .row { flex-wrap: wrap; max-width: 13em; row-gap: .5vh; } .rounds-row .ctl select { padding-inline: .2em; } }

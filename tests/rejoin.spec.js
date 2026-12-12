@@ -26,7 +26,7 @@ test('recuperar el sitio: en el lobby y con la partida empezada', async ({ conte
   await expect(screen.locator('.team-col').nth(1)).toContainText('ana');
 
   // con la partida empezada: vuelve a su equipo y sigue jugando
-  await screen.uncheck('#rDraw'); await screen.uncheck('#rMusic'); await screen.uncheck('#rSleigh');
+  await screen.uncheck('#rDraw'); await screen.uncheck('#rMime'); /* MÍMICA */ await screen.uncheck('#rMusic'); await screen.uncheck('#rSleigh');
   await screen.click('#startBtn');
   await ana2.waitForSelector('#vAnswer.active', { timeout: 20_000 });
   await ana2.close();

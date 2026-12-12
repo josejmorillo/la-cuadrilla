@@ -8,7 +8,7 @@ import { TEAMS, esc } from './common.js';
 import { voicedTpl } from './voice.js';
 
 export const PTS = { ok: 10, fail: -5, fast: 5, drawer: 5, star: 5, crash: -5 };
-export const ROUND_ICON = { quiz: '❓', draw: '✏️', music: '🎵', sleigh: '🦌' };
+export const ROUND_ICON = { quiz: '❓', draw: '✏️', mime: '🎭' /* MÍMICA */, music: '🎵', sleigh: '🦌' };
 
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 export const sign = (v) => (v > 0 ? `+${v}` : v < 0 ? `−${-v}` : '0');
@@ -19,6 +19,8 @@ const TOP = {
   quiz: ['Cerebrito', 'Enciclopedia andante', 'Sabelotodo'],
   draw: ['Lee mentes', 'Adivino oficial', 'Ojo de halcón'],
   drawer: ['Picasso', 'Artista del año'],
+  mime: ['Lee gestos', 'Intérprete oficial', 'Ojo clínico'], // MÍMICA
+  mimer: ['Marcel Marceau', 'Actor del año', 'Chaplin de barrio'], // MÍMICA
   music: ['Virtuoso', 'Mozart de barrio', 'Ritmo en las venas'],
   sleigh: ['Motor a reacción', 'Turbo navideño', 'Pedorro mayor'],
 };
@@ -38,6 +40,7 @@ export function roundTags(id, rows) {
     let list = TOP[id] || GOOD;
     if (id === 'quiz' && (top.why?.fast || 0) > 0) list = TOP.quizFast;
     if (id === 'draw' && (top.why?.drawer || 0) > (top.why?.ok || 0)) list = TOP.drawer;
+    if (id === 'mime' && (top.why?.mimer || 0) > (top.why?.ok || 0)) list = TOP.mimer; // MÍMICA
     out[top.pid] = fresh(list);
   } else if (top && rows.length > 1) out[top.pid] = 'El menos malo';
   const last = rows[rows.length - 1];

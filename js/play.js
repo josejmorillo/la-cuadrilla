@@ -204,16 +204,19 @@ function createPad(turnId, prompt) {
 const wordsOf = (st) => Object.entries(st.words || {}).filter(([, v]) => v).map(([j]) => j);
 const hintsOf = (st) => Object.values(st.hints || {}).map((h) => [Number(h[0]), Number(h[1])]);
 
-function renderWatch(rival) {
+function renderWatch(rival, mime = false) {
   $('#vWatch').classList.toggle('rival', rival); // antes de view(): la barra de reacciones solo sale al rival
+  $('#vWatch').classList.toggle('mime', mime); // MÍMICA: sin lienzo
   view('vWatch');
   $('#wTitle').textContent = rival ? '🤫 Ni una palabra' : '✍️ ¡Escribe qué es!';
+  const verb = mime ? 'representar' : 'dibujar'; // MÍMICA
   $('#wSub').innerHTML = rival
-    ? `${esc(state.drawerName)} tiene que dibujar <b>${esc(state.prompt)}</b>`
-    : `Dibuja <b>${esc(state.drawerName)}</b> · ${WORDS_PER_PHRASE} palabras, sin tildes ni artículos`;
+    ? `${esc(state.drawerName)} tiene que ${verb} <b>${esc(state.prompt)}</b>`
+    : `${mime ? 'Mímica de' : 'Dibuja'} <b>${esc(state.drawerName)}</b> · ${WORDS_PER_PHRASE} palabras, sin tildes ni artículos`;
   turnClock();
   if (!rival) renderGuess();
   else $('#wMask').innerHTML = maskHtml(state.prompt, { hints: hintsOf(state), found: Object.fromEntries(wordsOf(state).map((j) => [j, true])) });
+  if (mime) return; // MÍMICA: no hay dibujo que mirar
   if (watcher?.turnId === state.turnId) return;
   stopDraw();
   watcher = watchSketch(net, `${base}/draw/${state.turnId}/s`, $('#wCanvas'));
@@ -246,7 +249,7 @@ function showEvents() {
   if (!evs.length) return;
   seenEv.k = evs[evs.length - 1].k;
   // En su propia línea dentro de la vista (no flotando encima: tapaba las palabras acertadas); el último manda.
-  const slot = document.querySelector('#vWatch.active #wEv, #vDraw.active #dpEv') || $('#pToast');
+  const slot = document.querySelector('#vWatch.active #wEv, #vDraw.active #dpEv, #vMime.active #mpEv' /* MÍMICA */) || $('#pToast');
   for (const ev of evs) {
     if (ev.id === pid) continue; // lo tuyo ya lo ves en tu feedback
     const el = document.createElement('div');
@@ -293,7 +296,7 @@ function feedback(text, cls) {
 }
 
 function submitGuess() {
-  if (!guess || state?.phase !== 'draw' || guess.turnId !== state.turnId) return;
+  if (!guess || !['draw', 'mime' /* MÍMICA */].includes(state?.phase) || guess.turnId !== state.turnId) return;
   const now = performance.now();
   if (now < guess.lock) return;
   const txt = $('#wIn').value;
@@ -320,6 +323,46 @@ function submitGuess() {
   if (got.length || !dup) net.set(`${base}/guess/${guess.turnId}/${pid}`, { found: guess.mine, fails: guess.fails, lastFail: guess.lastFail });
   renderGuess();
   if (!$('#wForm').hidden) $('#wIn').focus();
+}
+
+// ---------- MÍMICA: ronda de mímica (mismo formulario de adivinar que el dibujo, sin lienzo) ----------
+function renderMimePad() {
+  view('vMime');
+  turnClock();
+  $('#mpPrompt').innerHTML = `<small>Representa</small>${esc(state.prompt)}`;
+  // al mimo se le enseñan las palabras que ya han sacado (para pasar a la siguiente)
+  const found = Object.fromEntries(wordsOf(state).map((j) => [j, true]));
+  $('#mpMask').innerHTML = maskHtml(state.prompt, { reveal: true, found });
+  const turnId = state.turnId;
+  $('#mpPass').onclick = () => { if (confirm('¿Seguro que te rindes?')) net.set(`${base}/drawCtl/${turnId}`, { r: 'pass' }); };
+}
+
+function renderMimePhase(team) {
+  const isMime = state.drawer === pid;
+  const mine = state.team === me.team;
+  const t = TEAMS[state.team] || team;
+  switch (state.phase) {
+    case 'mime-ready':
+      if (isMime) return msg('🎭', '¡Te toca la mímica!', `Representa <b>${esc(state.prompt)}</b><br><small>Sal delante de todos. Sin hablar ni hacer sonidos: tus compañeros lo escriben en el móvil.</small>`);
+      if (mine) return msg('✍️', '¡Prepárate!', `Mímica de <b>${esc(state.drawerName)}</b>.<br>Mírale y escribe la frase en cuanto la pilles: cada fallo resta.<span class="mask small">${maskHtml(state.prompt)}</span>`);
+      return msg('🤫', `Mímica de ${state.drawerName} (${t.name})`, `Tiene que representar <b>${esc(state.prompt)}</b><br>Ni una palabra.`);
+    case 'mime':
+      showEvents();
+      return isMime ? renderMimePad() : renderWatch(!mine, true);
+    case 'mime-result': {
+      const rows = Object.values(state.rows || {});
+      const r = rows.find((x) => x.id === pid);
+      const sign = (v) => (v >= 0 ? `+${v}` : `${v}`);
+      const list = `<span class="sum-list">${rows.map((x) => `<span class="sum-row ${x.words ? '' : 'culprit'}" style="--c:${t.color}"><b>${esc(x.n)}</b> · ${x.words ? `🟩×${x.words}` : 'nada'}${x.fails ? ` · ❌×${x.fails}` : ''} · <b>${sign(x.pts)}</b></span>`).join('')}</span>`;
+      const jokes = Object.values(state.jokes || {}).map(jokeHtml).join('');
+      const was = `Era: <b>${esc(state.prompt)}</b> · ${state.found}/${WORDS_PER_PHRASE}`;
+      if (r) return msg(r.pts > 0 ? '✅' : r.fails ? '💩' : '😶', r.words ? `${r.words} palabra${r.words > 1 ? 's' : ''} · ${sign(r.pts)}` : r.fails ? `Paquete · ${sign(r.pts)}` : 'Ni una', `${was}${list}${jokes}`);
+      if (isMime) return msg(state.found ? '🎭' : '🙈', state.found ? `Han sacado ${state.found} · +${state.bonus}` : 'Nadie te ha entendido', `${was}${list}${jokes}`);
+      return msg(t.emoji, `${t.name}: ${sign(state.total)}`, `${was}${list}${jokes}`);
+    }
+    default:
+      return null;
+  }
 }
 
 function renderDrawPhase(team) {
@@ -415,8 +458,9 @@ function render() {
   document.body.style.setProperty('--team', team.color);
   $('#meName').textContent = me.name;
   $('#meTeam').textContent = `${team.emoji} ${team.name}`;
-  if (state.phase !== 'draw') { stopDraw(); stopClock(); }
+  if (state.phase !== 'draw' && state.phase !== 'mime' /* MÍMICA */) { stopDraw(); stopClock(); }
   if (state.phase.startsWith('draw')) return renderDrawPhase(team);
+  if (state.phase.startsWith('mime')) { stopDraw(); return renderMimePhase(team); } // MÍMICA
   if (state.phase.startsWith('music')) return renderMusicPhase({ state, pid, me, net, base, msg, view });
   stopMusicPad();
   if (state.phase.startsWith('sleigh')) return renderSleighPhase({ state, pid, me, net, base, msg, view });

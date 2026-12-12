@@ -9,6 +9,8 @@ import { voiceTemplates as musicVoice } from './jokes-music.js';
 import { voiceTemplates as sleighVoice } from './jokes-sleigh.js';
 import { voiceCfg, saveVoiceCfg, premiumReady, voiceProblem, listVoices, voicePending, prewarm, clearVoiceCache, voiceIdle, stopVoice, preload, voiceCredits, browserVoiceFor, tplFragments, slotText, voiceSpent } from './voice.js';
 import { roundDraw } from './round-draw.js';
+import { roundMime } from './round-mime.js'; // MÍMICA
+import { mimeVoice } from './jokes-mime.js'; // MÍMICA
 import { INSTRUMENTS } from './music-core.js';
 import { isValidPhrase } from './draw-words.js';
 import { roundMusic } from './round-music.js';
@@ -29,7 +31,7 @@ const net = await createNet();
 const room = (P.get('room') || roomCode()).toUpperCase();
 const base = `rooms/${room}`;
 
-let settings = { teams: 2, seconds: 6, voice: true, rounds: { quiz: true, draw: true, music: true, sleigh: true }, drawSecs: 45, drawTurns: 0, quizCount: 12, musicLevel: 'normal', sleighLevel: 'normal' }; // drawTurns: dibujos por equipo (0 = todos)
+let settings = { teams: 2, seconds: 6, voice: true, rounds: { quiz: true, draw: true, mime: true, music: true, sleigh: true }, drawSecs: 45, drawTurns: 0, mimeSecs: 60, mimeTurns: 0 /* MÍMICA */, quizCount: 12, musicLevel: 'normal', sleighLevel: 'normal' }; // drawTurns: dibujos por equipo (0 = todos)
 let customPhrases = [];
 let players = {};
 let questions = []; // las de la PRÓXIMA partida (elegidas en el lobby para poder precalentar la voz)
@@ -160,7 +162,7 @@ function renderTeams() {
     }
     li.onclick = () => { if (confirm(`¿Expulsar a ${li.textContent}?`)) net.remove(`${base}/players/${li.dataset.id}`); };
   });
-  $('#startBtn').disabled = !((settings.rounds.quiz && questions.length) || settings.rounds.draw || settings.rounds.music || settings.rounds.sleigh);
+  $('#startBtn').disabled = !((settings.rounds.quiz && questions.length) || settings.rounds.draw || settings.rounds.mime /* MÍMICA */ || settings.rounds.music || settings.rounds.sleigh);
 }
 
 // Formatos admitidos: [preguntas] o { "preguntas": [...], "frases": ["Papá Noel en calzonas", ...] }
@@ -225,6 +227,7 @@ function voiceLines() {
       ['chistes de preguntas y recuento', parts([...(on('quiz') ? quizVoice('quiz') : []), ...tallyVoice()])],
       ['títulos del recuento', tallyWords()],
       ['chistes del dibujo', on('draw') ? parts(['Dibuja {n}, de {team}.', ...quizVoice('draw')]) : []],
+      ['chistes de la mímica', on('mime') ? parts(mimeVoice()) : []], // MÍMICA
       ['chistes de la orquesta', on('music') ? [...parts(['¡La orquesta de {team}! Tocad en el móvil, mirad la pantalla.', ...musicVoice()]),
         ...INSTRUMENTS.map((i) => `${i.art} ${i.name.toLowerCase()}`)] : []],
       ['chistes de los renos', on('sleigh') ? [...parts(['¡Nuevo récord! {team}, {t} segundos.', ...sleighVoice()]), 'pino', 'muñeco de nieve', 'regalo'] : []],
@@ -276,12 +279,8 @@ function initVoicePanel() {
   window.addEventListener('lc-voice-problem', (e) => {
     msg(`${e.detail} → usando la voz normal.`);
     refresh();
-    // aviso visible también en mitad de la partida (si no, solo se nota que cambia la voz)
-    const el = document.createElement('div');
-    el.className = 'esc-hint';
-    el.textContent = `🎙️ Voz pro desactivada: ${String(e.detail).slice(0, 120)}`;
-    document.body.append(el);
-    setTimeout(() => el.remove(), 9000);
+    // Sin aviso en pantalla durante la partida (2026-12-12, petición de Jose): solo en el panel 🎙️ y en consola.
+    console.warn('[voz] voz pro desactivada:', e.detail);
   });
   dlg.addEventListener('close', () => { save(); refresh(); });
   ['#vKey', '#vVoice', '#vStab', '#vOn'].forEach((s) => $(s).addEventListener('change', () => { save(); refresh(); }));
@@ -411,6 +410,7 @@ async function initLobby() {
   $('#voice').onchange = (e) => { settings.voice = e.target.checked; };
   $('#rQuiz').onchange = (e) => { settings.rounds.quiz = e.target.checked; renderTeams(); };
   $('#rDraw').onchange = (e) => { settings.rounds.draw = e.target.checked; renderTeams(); };
+  $('#rMime').onchange = (e) => { settings.rounds.mime = e.target.checked; renderTeams(); }; // MÍMICA
   $('#rMusic').onchange = (e) => { settings.rounds.music = e.target.checked; renderTeams(); };
   $('#rSleigh').onchange = (e) => { settings.rounds.sleigh = e.target.checked; renderTeams(); };
   // Bots de prueba: rellenan cada equipo hasta N miembros (0 = quitar). También con ?bots=2|3
@@ -428,6 +428,8 @@ async function initLobby() {
   }
   $('#drawSecs').onchange = (e) => { settings.drawSecs = Number(e.target.value); };
   $('#drawTurns').onchange = (e) => { settings.drawTurns = Number(e.target.value); };
+  $('#mimeSecs').onchange = (e) => { settings.mimeSecs = Number(e.target.value); }; // MÍMICA
+  $('#mimeTurns').onchange = (e) => { settings.mimeTurns = Number(e.target.value); }; // MÍMICA
   $('#qfile').onchange = async (e) => {
     const f = e.target.files[0];
     if (!f) return;
@@ -447,11 +449,12 @@ async function initLobby() {
   $('#startBtn').onclick = () => startGame();
   document.querySelectorAll('[data-round]').forEach((b) => { b.onclick = () => startGame(b.dataset.round); });
   // ?ronda=dibujo | preguntas → deja marcada solo esa ronda
-  const only = { dibujo: 'draw', preguntas: 'quiz', musica: 'music', renos: 'sleigh' }[P.get('ronda')];
+  const only = { dibujo: 'draw', mimica: 'mime' /* MÍMICA */, preguntas: 'quiz', musica: 'music', renos: 'sleigh' }[P.get('ronda')];
   if (only) {
-    settings.rounds = { quiz: only === 'quiz', draw: only === 'draw', music: only === 'music', sleigh: only === 'sleigh' };
+    settings.rounds = { quiz: only === 'quiz', draw: only === 'draw', mime: only === 'mime' /* MÍMICA */, music: only === 'music', sleigh: only === 'sleigh' };
     $('#rQuiz').checked = settings.rounds.quiz;
     $('#rDraw').checked = settings.rounds.draw;
+    $('#rMime').checked = settings.rounds.mime; // MÍMICA
     $('#rMusic').checked = settings.rounds.music;
     $('#rSleigh').checked = settings.rounds.sleigh;
     renderTeams();
@@ -490,6 +493,7 @@ function backToLobby() {
 const ROUNDS = {
   quiz: { title: 'PREGUNTAS RELÁMPAGO', run: () => roundQuiz(), ok: () => questions.length > 0 },
   draw: { title: '¡A DIBUJAR!', run: () => roundDraw(drawCtx), ok: () => true },
+  mime: { title: '¡MÍMICA!', run: () => roundMime(drawCtx), ok: () => true }, // MÍMICA
   music: { title: '¡LA ORQUESTA!', run: () => roundMusic(drawCtx), ok: () => true },
   sleigh: { title: '¡LOS RENOS DEL POLVORÓN!', run: () => roundSleigh(drawCtx), ok: () => true },
 };
@@ -864,8 +868,9 @@ async function showFinal() {
   $('#winner').innerHTML = winners.length > 1
     ? '¡EMPATE!'
     : `<span style="color:${TEAMS[winners[0]].color}">${TEAMS[winners[0]].emoji} ${esc(TEAMS[winners[0]].name)}</span>`;
-  // podio: ganador(es) en el centro y arriba; el resto, abajo con el cartel de perdedores
-  const order = [...losers.slice(0, 1), ...winners, ...losers.slice(1)];
+  // podio: cada equipo en SU sitio de siempre (mismo orden que el marcador y el recuento; antes el ganador iba al
+  // centro y con 2 equipos las barras cambiaban de lado y confundían). El ganador, más alto y con corona.
+  const order = s.map((_, i) => i);
   $('#finalScores').innerHTML = order.map((i) => {
     const win = winners.includes(i);
     return `<div class="fs ${win ? 'win' : 'lose'}" style="--c:${TEAMS[i].color}">

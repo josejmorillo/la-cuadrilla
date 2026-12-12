@@ -47,6 +47,12 @@
             <label class="ctl" title="Dibujos por equipo (todos = cada miembro dibuja una vez)">🖍️ <select id="drawTurns"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="0" selected>todos</option></select></label>
             <label class="ctl" title="Tiempo por dibujo">⏱️ <select id="drawSecs"><option value="20">20 s</option><option value="30">30 s</option><option value="45" selected>45 s</option><option value="60">60 s</option><option value="90">90 s</option></select></label>
           </div>
+          <!-- MÍMICA -->
+          <div class="panel round">
+            <h4><label><input type="checkbox" id="rMime" checked> 🎭 Mímica</label></h4>
+            <label class="ctl" title="Mímicas por equipo (todos = cada miembro hace una)">🙋 <select id="mimeTurns"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="0" selected>todos</option></select></label>
+            <label class="ctl" title="Tiempo por mímica">⏱️ <select id="mimeSecs"><option value="30">30 s</option><option value="45">45 s</option><option value="60" selected>60 s</option><option value="90">90 s</option></select></label>
+          </div>
           <div class="panel round">
             <h4><label><input type="checkbox" id="rMusic" checked> 🎵 Orquesta</label></h4>
             <label class="ctl" title="Normal: Campana sobre campana a 104 ppm. Difícil: más rápida, ritmos a contratiempo y menos margen">🎚️ <select id="musicLevel"><option value="normal">normal</option><option value="hard">difícil</option></select></label>
@@ -69,7 +75,7 @@
           <div class="panel inline test">
             <h4 title="Pruebas">🧪</h4>
             <span class="ctl quick" id="botsSeg" title="Rellena cada equipo con jugadores simulados">🤖 Bots <button data-bots="2">×2</button><button data-bots="3">×3</button><button data-bots="5">×5</button><button data-bots="8">×8</button><button data-bots="0" title="Quitar bots">✖</button></span>
-            <span class="ctl quick">Solo <button data-round="quiz" title="Probar solo preguntas">❓</button><button data-round="draw" title="Probar solo dibujo">✏️</button><button data-round="music" title="Probar solo orquesta">🎵</button><button data-round="sleigh" title="Probar solo renos">🦌</button></span>
+            <span class="ctl quick">Solo <button data-round="quiz" title="Probar solo preguntas">❓</button><button data-round="draw" title="Probar solo dibujo">✏️</button><button data-round="mime" title="Probar solo mímica">🎭</button><!-- MÍMICA --><button data-round="music" title="Probar solo orquesta">🎵</button><button data-round="sleigh" title="Probar solo renos">🦌</button></span>
           </div>
           <button id="startBtn" class="big-btn">¡Empezar!</button>
         </div>
@@ -115,6 +121,32 @@
         </aside>
       </div>
       <div class="joke" id="drawJoke"></div>
+    </section>
+
+    <!-- MÍMICA: como #draw, con escenario en lugar de lienzo -->
+    <section id="mime" class="view">
+      <div class="hud">
+        <span class="counter" id="mimeTeam"></span>
+        <div class="mini-scores" id="mimeScores"></div>
+      </div>
+      <div class="draw-main">
+        <div class="easel mime-stage">
+          <div class="mime-actor" id="mimeActor"></div>
+          <div class="mime-sign" id="mimeSign"></div>
+          <div class="stamp" id="mimeStamp"></div>
+          <div class="draw-toast" id="mimeToast"></div>
+        </div>
+        <aside class="draw-side">
+          <span class="kicker">Mímica de</span>
+          <h2 class="draw-who" id="mimeWho"></h2>
+          <div class="draw-timer" id="mimeTimer"></div>
+          <div class="fuse on draw-fuse"><div class="fuse-bar" id="mimeBar"><span class="spark">✸</span></div></div>
+          <div class="mask" id="mimeMask"></div>
+          <ul class="guessers" id="mimeGuessers"></ul>
+          <p class="draw-keys">P = se rinde · N = siguiente ronda · Esc ×2 = salir al lobby</p>
+        </aside>
+      </div>
+      <div class="joke" id="mimeJoke"></div>
     </section>
 
     <section id="drawRank" class="view">

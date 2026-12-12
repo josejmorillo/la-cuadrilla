@@ -27,6 +27,8 @@ export function initBots({ net, base, getPlayers, getSettings, fast = false }) {
     if (s.phase === 'answer') answer(s);
     if (s.phase === 'draw' && isBot(s.drawer)) draw(s);
     if (s.phase === 'draw') guess(s);
+    if (s.phase === 'mime') guess(s); // MÍMICA: adivinan igual que en el dibujo
+    if (s.phase === 'mime' && isBot(s.drawer) && !fast && Math.random() < 0.1) later(rnd(0.3, 0.7) * (s.limitMs || 60000), () => net.set(`${base}/drawCtl/${s.turnId}`, { r: 'pass' })); // MÍMICA: alguno se rinde
   });
 
   function answer(s) {
