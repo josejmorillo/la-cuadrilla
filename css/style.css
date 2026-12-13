@@ -908,3 +908,17 @@ body.with-react .pv.active { padding-bottom: 92px; }
 .rc-off { background: var(--velvet); color: #fff4dc; padding: 4px 10px; border-radius: 8px; font-size: 1.15em; }
 .rc-off:empty { display: none; }
 body.in-lobby .rc-room { display: none; } /* en el lobby ya se ven el QR y la sala en grande */
+.rc-qr { display: block; width: clamp(70px, 13vh, 140px); background: #fff; border-radius: 8px; padding: 3px; opacity: .9; }
+.rc-qr svg { display: block; width: 100%; height: auto; }
+body.in-lobby .rc-qr { display: none; }
+/* Pantalla: espera a jugadores caídos / pausa manual (W) */
+.wait-box { position: fixed; inset: 0; z-index: 150; display: flex; align-items: center; justify-content: center; background: rgba(7, 26, 20, .82); }
+.wait-box[hidden] { display: none; }
+.wait-inner { text-align: center; padding: 1.2em 2em; border: 4px solid var(--gold); border-radius: 22px; background: var(--ink); max-width: 80vw; }
+.wait-inner h2 { font-family: var(--display); color: var(--gold); font-size: clamp(2rem, 6vh, 4rem); margin: 0 0 .3em; }
+.wait-inner p { color: #fff4dc; font-size: clamp(1rem, 2.6vh, 1.6rem); margin: 0; line-height: 1.5; }
+/* Mando: volver a la partida con un toque */
+.back-btn { width: 100%; max-width: 340px; }
+.back-btn small { display: block; font-family: var(--body, inherit); font-size: .75rem; opacity: .8; margin-top: .2em; }
+.join-or { opacity: .6; font-size: .85rem; margin: 0; }
+.big-btn[hidden], #backBox[hidden] { display: none; }

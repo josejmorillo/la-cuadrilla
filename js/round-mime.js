@@ -42,6 +42,8 @@ export async function roundMime(ctx) {
   for (let k = 0; k < order.length && isRunning(); k++) {
     const { ti, drawer: [mimeId, mime] } = order[k];
     const team = TEAMS[ti];
+    await ctx.waitPlayers(teamMembers[ti].map(([id]) => id)); // se espera a quien se haya caído del equipo
+    if (!isRunning()) break;
     const guessers = teamMembers[ti].filter(([id]) => id !== mimeId);
     const prompt = pickPhrase();
     const turnId = `m${Date.now().toString(36)}${k}`;

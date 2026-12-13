@@ -1,5 +1,5 @@
 // Mando en el móvil. Mide el tiempo de respuesta localmente (performance.now) para que la latencia de red no influya.
-import { createNet } from './net.js?v=20261213b';
+import { createNet } from './net.js?v=20261213c';
 import { TEAMS, OPTIONS, fmtMs, esc, norm } from './common.js';
 import { personalLine } from './jokes.js';
 import { COLORS, WIDTHS, fitCanvas, drawStrokes, watchSketch } from './sketch.js';
@@ -130,8 +130,34 @@ function askRoom() {
   };
 }
 
+// «Volver como Jose»: el móvil recuerda nombre y equipo de su última sala (lc-me). Si al volver a entrar
+// (navegador cerrado, otra pestaña) ese jugador sigue en la sala, basta un toque. ?auto=1 (desde index.html) lo toca solo.
+const ME_KEY = 'lc-me';
+function remembered() {
+  try {
+    const m = JSON.parse(localStorage.getItem(ME_KEY));
+    return m?.room === room && Date.now() - m.at < 12 * 3600e3 ? m : null;
+  } catch { return null; }
+}
+async function offerBack() {
+  const box = $('#backBox');
+  if (box.dataset.room === room) return;
+  box.dataset.room = room;
+  const m = remembered();
+  if (!m) return;
+  const players = (await once(`${base}/players`)) || {};
+  const found = Object.values(players).find((p) => p && !p.bot && norm(p.name) === norm(m.name));
+  if (!found || me) return;
+  const t = TEAMS[found.team] || TEAMS[0];
+  box.innerHTML = `<button class="big-btn back-btn" id="backBtn" style="--c:${t.color}">▶ Volver como ${esc(found.name)}<small>${t.emoji} ${esc(t.name)}</small></button><p class="join-or">o entra como otra persona:</p>`;
+  box.hidden = false;
+  $('#backBtn').onclick = () => { keepAwake(); join(found.name, found.team); buzz(40); };
+  if (P.get('auto') === '1') $('#backBtn').click();
+}
+
 function renderJoin() {
   view('vJoin');
+  offerBack();
   const n = state?.teams || 2;
   const box = $('#teamBtns');
   if (box.dataset.n === String(n)) return;
@@ -606,6 +632,8 @@ function watchMe() {
 async function join(name, team) {
   const players = (await once(`${base}/players`)) || {};
   const mine = Object.entries(players).find(([id, p]) => p && !p.bot && id !== pid && norm(p.name) === norm(name));
+  const inGame0 = state?.phase && state.phase !== 'lobby';
+  localStorage.setItem(ME_KEY, JSON.stringify({ room, name, team: mine && inGame0 ? mine[1].team : team, at: Date.now() }));
   if (mine) {
     pid = mine[0];
     sessionStorage.setItem(`lc-pid-${room}`, pid);

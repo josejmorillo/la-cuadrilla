@@ -33,6 +33,8 @@ export async function roundMusic(ctx) {
       if (!isRunning()) return;
 
       const ids = members.map(([id]) => id);
+      await ctx.waitPlayers(ids); // si alguien de la orquesta se ha caído, se le espera
+      if (!isRunning()) return;
       const parts = assignParts(ids);
       const names = Object.fromEntries(members.map(([id, p]) => [id, p.name]));
       const turnId = `m${Date.now().toString(36)}${ti}`;

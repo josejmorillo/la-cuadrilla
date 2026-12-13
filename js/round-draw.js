@@ -89,6 +89,8 @@ export async function roundDraw(ctx) {
   for (let k = 0; k < order.length && isRunning(); k++) {
     const { ti, drawer: [drawerId, drawer] } = order[k];
     const team = TEAMS[ti];
+    await ctx.waitPlayers(teamMembers[ti].map(([id]) => id)); // se espera a quien se haya caído del equipo
+    if (!isRunning()) break;
     const guessers = teamMembers[ti].filter(([id]) => id !== drawerId);
     const prompt = pickPhrase();
     const turnId = `d${Date.now().toString(36)}${k}`;

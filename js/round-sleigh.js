@@ -843,6 +843,7 @@ export async function roundSleigh(ctx) {
 
   try {
     // 1) explicación + calentamiento (el trineo está atado: los pedos lo mueven pero vuelve)
+    await ctx.waitPlayers(teams.flatMap((T) => T.members.map((m) => m.pid))); // juegan todos a la vez
     publish({ phase: 'sleigh-ready', ...common });
     show('sleigh');
     ctx.renderMiniScores('#slScores');

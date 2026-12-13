@@ -4,13 +4,26 @@
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>La Cuadrilla</title>
   <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Bungee+Shade&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/style.css?v=20261213c">
 </head>
 <body class="pad">
   <section class="pv active">
     <h1 class="pad-logo">LA<br>CUADRILLA</h1>
+    <a class="big-btn" id="back" href="play.html" style="text-decoration:none" hidden></a>
     <a class="big-btn" href="play.html" style="text-decoration:none">📱 Jugar</a>
     <a class="big-btn" href="screen.html" style="text-decoration:none;background:var(--cream)">📺 Pantalla</a>
   </section>
+  <script>
+    // Volver a la última partida con un toque (lo recuerda el mando: lc-me = { room, name, team, at })
+    try {
+      const m = JSON.parse(localStorage.getItem('lc-me'));
+      if (m && m.room && Date.now() - m.at < 12 * 3600e3) {
+        const a = document.getElementById('back');
+        a.href = `play.html?room=${encodeURIComponent(m.room)}&auto=1`;
+        a.textContent = `▶ Volver como ${m.name} · sala ${m.room}`;
+        a.hidden = false;
+      }
+    } catch { /* nada guardado */ }
+  </script>
 </body>
 </html>

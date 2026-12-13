@@ -1,5 +1,5 @@
 // Pantalla del plató (portátil → proyector). Es la "autoridad" de la partida: publica el estado y puntúa.
-import { createNet, NET_MODE } from './net.js?v=20261213b';
+import { createNet, NET_MODE } from './net.js?v=20261213c';
 import { qrcode } from '../vendor/qrcode.mjs';
 import { sfx, unlockAudio, speak } from './sfx.js';
 import { TEAMS, OPTIONS, shuffle, roomCode, fmtMs, esc, norm } from './common.js';
@@ -53,7 +53,56 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'Space' && running) { e.preventDefault(); skipFn?.(); }
   if (e.code === 'KeyN' && running) { skipRound = true; skipFn?.(); } // saltar a la siguiente ronda
   if (e.code === 'Escape' && running) abortGame();
+  if ((e.code === 'KeyW' || e.code === 'Pause') && running) togglePause();
 });
+
+// ---------- pausa / espera a jugadores ----------
+// online: rooms/R/online (cada móvil se marca; el servidor lo borra al caerse). Antes de cada turno de equipo
+// se espera a que estén todos sus jugadores; W / Pausa pide una pausa manual que se aplica en el siguiente
+// punto de espera (entre preguntas, antes de cada turno o ronda). Espacio = seguir sin esperar.
+let online = {};
+let pauseReq = false;
+const offline = (ids) => ids.filter((id) => players[id] && !players[id].bot && !online[id]);
+function togglePause() {
+  pauseReq = !pauseReq;
+  if (!pauseReq && waitRelease) { waitRelease(); return; }
+  const el = $('#waitBox');
+  if (pauseReq && el.hidden) hint('⏸️ Pausa al acabar este turno · W otra vez = cancelar');
+}
+function hint(text) {
+  const el = document.createElement('div');
+  el.className = 'esc-hint';
+  el.textContent = text;
+  document.body.append(el);
+  setTimeout(() => el.remove(), 3000);
+}
+let waitRelease = null;
+async function waitPlayers(ids = []) {
+  if (!running) return;
+  if (!pauseReq && !offline(ids).length) return;
+  const el = $('#waitBox');
+  const draw = () => {
+    const off = offline(ids).map((id) => players[id].name);
+    $('#waitTitle').textContent = pauseReq ? '⏸️ PAUSA' : `Esperando a ${off.join(', ')}…`;
+    $('#waitSub').innerHTML = pauseReq
+      ? 'Pulsa <b>W</b> o <b>ESPACIO</b> para seguir'
+      : `📵 Se ha${off.length > 1 ? 'n' : ''} quedado sin conexión · para volver: escanear el QR y «Volver»<br>Pulsa <b>ESPACIO</b> para seguir sin esperar`;
+  };
+  draw();
+  el.hidden = false;
+  gsap.fromTo(el, { opacity: 0 }, { opacity: 1, duration: 0.3 });
+  const prevSkip = skipFn;
+  await new Promise((res) => {
+    const iv = setInterval(() => {
+      if (!running || (!pauseReq && !offline(ids).length)) done(); else draw();
+    }, 500);
+    function done() { clearInterval(iv); waitRelease = null; skipFn = prevSkip; res(); }
+    waitRelease = done;
+    skipFn = () => { pauseReq = false; done(); };
+  });
+  pauseReq = false;
+  el.hidden = true;
+}
 
 // Esc dos veces (en 2 s): corta la partida y vuelve al lobby con la misma sala (los jugadores siguen dentro).
 // Se recarga la página para matar cualquier ronda a medias (temporizadores, escuchas, bots).
@@ -466,8 +515,11 @@ async function initLobby() {
     players = v || {};
     if (!running) renderTeams();
   });
-  // Sala siempre a la vista y 📵 con los nombres de quien no está conectado (rooms/R/online, la escribe cada móvil)
-  let online = {};
+  // Sala siempre a la vista (con QR para volver) y 📵 con los nombres de quien no está conectado
+  const cqr = qrcode(0, 'M');
+  cqr.addData(joinUrl());
+  cqr.make();
+  $('#roomCorner .rc-qr').innerHTML = cqr.createSvgTag({ cellSize: 3, margin: 2, scalable: true });
   const corner = () => {
     const short = joinUrl().replace(/^https?:\/\//, '').replace(/play\.html.*$/, '');
     $('#roomCorner .rc-room').innerHTML = `📱 ${esc(short)} · SALA <b>${esc(room)}</b>`;
@@ -537,6 +589,7 @@ async function startGame(only = null) {
   for (let r = 0; r < plan.length && running; r++) {
     skipRound = false;
     ledger.push({ id: plan[r].id, title: plan[r].title, players: {} });
+    await waitPlayers();
     await intro(`RONDA ${r + 1}`, plan[r].title, { big: r > 0 });
     await plan[r].run();
     skipRound = false;
@@ -578,6 +631,7 @@ async function pauseForSpace(next) {
 
 async function roundQuiz() {
   for (let i = 0; i < questions.length && running && !skipRound; i++) {
+    await waitPlayers(); // solo la pausa manual: en las preguntas no se espera a nadie
     if (FAST === 1) markPlayed([questions[i]]); // al lanzarla: cuenta aunque la partida se corte
     await playQuestion(i);
     if (!running || skipRound) return;
@@ -589,6 +643,7 @@ async function roundQuiz() {
 const drawCtx = {
   net, base, publish, settings, FAST, $, show, wait, sleep, sfx, intro,
   speak: (t) => speak(t, settings.voice),
+  waitPlayers: (ids) => waitPlayers(ids),
   activePlayers: () => activePlayers(),
   award: (pid, pts, why, note) => award(pid, pts, why, note),
   joinRound: (pid) => joinRound(pid),
