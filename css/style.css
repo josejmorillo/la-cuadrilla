@@ -314,6 +314,22 @@ body.pad {
   background: var(--ink); border-bottom: 4px solid var(--team); font-family: var(--display); font-size: .95rem;
 }
 .pad-top #meTeam { color: var(--team); white-space: nowrap; }
+.me-room { font: inherit; font-size: .7rem; letter-spacing: .08em; color: var(--cream, #fff4dc); opacity: .6; background: none; border: 1px solid currentColor; border-radius: 6px; padding: 2px 6px; }
+.me-room:empty { display: none; }
+.big-btn.mini { font-size: .9rem; padding: .5em 1em; margin-top: .8em; }
+/* Sin conexión: tapa todo el mando para que nadie toque al vacío */
+.net-off {
+  position: fixed; inset: 0; z-index: 9999; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  padding: 24px; text-align: center; background: rgba(40, 0, 8, .92); color: #fff4dc;
+}
+.net-off.on { display: flex; }
+.net-off-emoji { font-size: 4rem; animation: netOffPulse 1.2s ease-in-out infinite; }
+.net-off h2 { font-family: var(--display); font-size: 1.8rem; margin: 0; }
+.net-off p { margin: 0; opacity: .85; }
+@keyframes netOffPulse { 50% { opacity: .35; } }
+.dead-bar { display: none; padding: 8px 14px; background: #7a1020; color: #fff4dc; font-size: .85rem; text-align: center; }
+.dead-bar.on { display: block; }
+.dead-bar button { font: inherit; font-weight: 800; margin-left: .4em; background: #fff4dc; color: #7a1020; border: 0; border-radius: 6px; padding: 3px 8px; }
 .pv { display: none; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 20px; min-height: 0; }
 .pv.active { display: flex; }
 .pad-logo { font-family: var(--shade); font-weight: 400; color: var(--gold); font-size: 3.2rem; line-height: 1; text-align: center; text-shadow: 4px 4px 0 var(--velvet); }
@@ -881,3 +897,14 @@ body.with-react .pv.active { padding-bottom: 92px; }
 .rounds-row { gap: .7vw; }
 #qGroup { max-width: 6.5em; }
 @media (max-width: 1180px) { .panel.round .row { flex-wrap: wrap; max-width: 13em; row-gap: .5vh; } .rounds-row .ctl select { padding-inline: .2em; } }
+
+/* Pantalla: sala siempre a la vista (para volver a entrar) y quién se ha quedado sin conexión */
+.room-corner {
+  position: fixed; left: 12px; bottom: 10px; z-index: 50; display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+  font-family: var(--display); font-size: clamp(.7rem, 1.4vh, 1rem); pointer-events: none;
+}
+.rc-room { background: rgba(0, 0, 0, .45); color: #fff4dc; padding: 3px 9px; border-radius: 8px; opacity: .8; letter-spacing: .06em; }
+.rc-room b { color: var(--gold); }
+.rc-off { background: var(--velvet); color: #fff4dc; padding: 4px 10px; border-radius: 8px; font-size: 1.15em; }
+.rc-off:empty { display: none; }
+body.in-lobby .rc-room { display: none; } /* en el lobby ya se ven el QR y la sala en grande */

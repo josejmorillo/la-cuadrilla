@@ -13,7 +13,15 @@
   <link rel="stylesheet" href="css/music.css">
 </head>
 <body class="pad">
-  <header class="pad-top" id="padTop"><span id="meName">LA CUADRILLA</span><span id="meTeam"></span></header>
+  <header class="pad-top" id="padTop"><span id="meName">LA CUADRILLA</span><button id="meRoom" class="me-room" type="button"></button><span id="meTeam"></span></header>
+  <div id="deadBar" class="dead-bar">📺 La pantalla no da señales. ¿Han abierto otra sala? <button id="deadRoom" type="button">Cambiar sala</button></div>
+  <div id="netOff" class="net-off" role="alert">
+    <div class="net-off-emoji">📵</div>
+    <h2>Sin conexión</h2>
+    <p>Reconectando… Tus toques no llegan ahora mismo.</p>
+    <button class="big-btn" id="netOffRetry" type="button">Reintentar</button>
+    <button class="big-btn mini" id="netOffReload" type="button" hidden>Recargar la página</button>
+  </div>
 
   <section id="vRoom" class="pv">
     <h1 class="pad-logo">LA<br>CUADRILLA</h1>

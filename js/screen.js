@@ -466,6 +466,21 @@ async function initLobby() {
     players = v || {};
     if (!running) renderTeams();
   });
+  // Sala siempre a la vista y 📵 con los nombres de quien no está conectado (rooms/R/online, la escribe cada móvil)
+  let online = {};
+  const corner = () => {
+    const short = joinUrl().replace(/^https?:\/\//, '').replace(/play\.html.*$/, '');
+    $('#roomCorner .rc-room').innerHTML = `📱 ${esc(short)} · SALA <b>${esc(room)}</b>`;
+    const off = Object.entries(players).filter(([id, p]) => p && !p.bot && p.team < settings.teams && !online[id]).map(([, p]) => p.name);
+    $('#roomCorner .rc-off').textContent = off.length ? `📵 Sin conexión: ${off.join(', ')}` : '';
+  };
+  net.onValue(`${base}/online`, (v) => { online = v || {}; corner(); });
+  net.onValue(`${base}/players`, () => corner()); // players ya está actualizado por el listener de arriba
+  // Latido: los móviles avisan si la pantalla deja de latir (se cerró o se abrió otra sala)
+  const beat = () => net.set(`${base}/beat`, Date.now());
+  beat();
+  setInterval(beat, 10_000);
+  net.onValue(`${base}/state`, (v) => document.body.classList.toggle('in-lobby', !v || v.phase === 'lobby'));
   net.onValue(`${base}/photos`, (v) => {
     photos = v || {};
     if (!running) renderTeams();

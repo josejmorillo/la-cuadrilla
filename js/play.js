@@ -41,13 +41,85 @@ function msg(emoji, text, sub = '') {
 
 const buzz = (p) => navigator.vibrate?.(p);
 
+// El navegador suelta el bloqueo en cuanto la página pasa a segundo plano: hay que volver a pedirlo al volver
+// (y en cada toque, por si acaso). Si no, el móvil se apaga solo, el sistema congela la página y se cae la conexión.
+let wakeLock = null;
 async function keepAwake() {
-  try { await navigator.wakeLock?.request('screen'); } catch { /* sin soporte */ }
+  if (wakeLock && !wakeLock.released) return;
+  try { wakeLock = await navigator.wakeLock?.request('screen'); } catch { /* sin soporte o página oculta */ }
+}
+
+// ---------- conexión ----------
+const LAST_ROOM = 'lc-room'; // { room, at }: para proponerla si se abre el mando sin sala
+const goToRooms = () => {
+  const u = new URL('play.html', location.href);
+  if (P.get('net') === 'local') u.searchParams.set('net', 'local');
+  location.href = u.toString();
+};
+
+// Aviso a pantalla completa si no hay conexión real: así nadie toca al vacío creyendo que cuenta.
+function watchConnection() {
+  let timer = null;
+  let since = 0;
+  const box = $('#netOff');
+  const show = (on) => {
+    box.classList.toggle('on', on);
+    if (on) $('#netOffReload').hidden = Date.now() - since < 12_000;
+  };
+  net.onConnected((ok) => {
+    clearTimeout(timer);
+    if (ok) { since = 0; show(false); return; }
+    since ||= Date.now();
+    timer = setTimeout(() => show(true), 2500); // un parpadeo de red no merece aviso
+  });
+  setInterval(() => { if (box.classList.contains('on')) show(true); }, 2000);
+  $('#netOffRetry').onclick = () => net.reconnect();
+  $('#netOffReload').onclick = () => location.reload();
+
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    if (me) keepAwake();
+    if (hiddenAt && Date.now() - hiddenAt > 2000) net.reconnect(); // vuelve de bloqueo/otra app: socket nuevo
+    hiddenAt = 0;
+  });
+  window.addEventListener('pageshow', (e) => { if (e.persisted) net.reconnect(); });
+  window.addEventListener('online', () => net.reconnect());
+  document.addEventListener('pointerdown', () => { if (me) keepAwake(); }, { passive: true });
+}
+
+// Presencia: rooms/R/online/<pid> = true mientras el móvil está conectado; el servidor la borra al caerse.
+// La pantalla la usa para marcar 📵 a quien se ha quedado sin conexión.
+let unsubOnline = null;
+function watchPresence() {
+  unsubOnline?.();
+  const path = `${base}/online/${pid}`;
+  let conn = false;
+  let val = null;
+  const mark = () => { if (conn && !val) { net.removeOnDisconnect(path); net.set(path, true); } };
+  const u1 = net.onConnected((c) => { conn = c; if (c) { val = null; mark(); } }); // en cada reconexión
+  const u2 = net.onValue(path, (v) => { val = v; mark(); }); // por si la pantalla vació la sala
+  unsubOnline = () => { u1(); u2(); };
+}
+
+// Si la pantalla deja de latir (rooms/R/beat) es que se ha cerrado o se ha abierto otra sala.
+function watchScreen() {
+  let last = Date.now();
+  net.onValue(`${base}/beat`, () => { last = Date.now(); });
+  $('#deadRoom').onclick = goToRooms;
+  setInterval(() => {
+    const dead = Date.now() - last > 45_000 && !$('#netOff').classList.contains('on');
+    $('#deadBar').classList.toggle('on', dead);
+  }, 3000);
 }
 
 // ---------- entrada ----------
 function askRoom() {
   view('vRoom');
+  try {
+    const last = JSON.parse(localStorage.getItem(LAST_ROOM));
+    if (last?.room && Date.now() - last.at < 12 * 3600e3) $('#roomIn').value = last.room;
+  } catch { /* nada guardado */ }
   $('#roomBtn').onclick = () => {
     const r = $('#roomIn').value.trim().toUpperCase();
     if (r.length !== 4) return;
@@ -451,7 +523,11 @@ function rankText(scores) {
 }
 
 function render() {
-  if (!state) return msg('📡', 'Buscando la sala…', `Sala ${esc(room)}`);
+  if (!state) {
+    msg('📡', 'Buscando la sala…', `Sala <b>${esc(room)}</b><br>¿No entra? Mira el código en el proyector<br><button class="big-btn mini" id="otherRoom">Cambiar de sala</button>`);
+    $('#otherRoom').onclick = goToRooms;
+    return;
+  }
   if (!me || me.team >= state.teams) return renderJoin();
 
   const team = TEAMS[me.team];
@@ -545,10 +621,17 @@ async function join(name, team) {
 async function start() {
   net = await createNet();
   base = `rooms/${room}`;
+  localStorage.setItem(LAST_ROOM, JSON.stringify({ room, at: Date.now() }));
+  $('#meRoom').textContent = `SALA ${room}`;
+  $('#meRoom').onclick = () => { if (confirm(`Estás en la sala ${room}. ¿Cambiar de sala?`)) goToRooms(); };
   const k = `lc-pid-${room}`;
   pid = sessionStorage.getItem(k) || Math.random().toString(36).slice(2, 10);
   sessionStorage.setItem(k, pid);
   watchMe();
+  watchConnection();
+  watchPresence();
+  watchScreen();
+  window.addEventListener('lc-pid', watchPresence);
   initPhotoPad({ net, base, getPid: () => pid, getTeam: () => me?.team ?? 0 });
   initReactPad({ net, base, getPid: () => pid });
   let unsubPhoto = null;
