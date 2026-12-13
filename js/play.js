@@ -1,5 +1,5 @@
 // Mando en el móvil. Mide el tiempo de respuesta localmente (performance.now) para que la latencia de red no influya.
-import { createNet } from './net.js';
+import { createNet } from './net.js?v=20261213b';
 import { TEAMS, OPTIONS, fmtMs, esc, norm } from './common.js';
 import { personalLine } from './jokes.js';
 import { COLORS, WIDTHS, fitCanvas, drawStrokes, watchSketch } from './sketch.js';
@@ -63,7 +63,7 @@ function watchConnection() {
   let since = 0;
   const box = $('#netOff');
   const show = (on) => {
-    box.classList.toggle('on', on);
+    box.hidden = !on;
     if (on) $('#netOffReload').hidden = Date.now() - since < 12_000;
   };
   net.onConnected((ok) => {
@@ -72,7 +72,7 @@ function watchConnection() {
     since ||= Date.now();
     timer = setTimeout(() => show(true), 2500); // un parpadeo de red no merece aviso
   });
-  setInterval(() => { if (box.classList.contains('on')) show(true); }, 2000);
+  setInterval(() => { if (!box.hidden) show(true); }, 2000);
   $('#netOffRetry').onclick = () => net.reconnect();
   $('#netOffReload').onclick = () => location.reload();
 
@@ -108,8 +108,7 @@ function watchScreen() {
   net.onValue(`${base}/beat`, () => { last = Date.now(); });
   $('#deadRoom').onclick = goToRooms;
   setInterval(() => {
-    const dead = Date.now() - last > 45_000 && !$('#netOff').classList.contains('on');
-    $('#deadBar').classList.toggle('on', dead);
+    $('#deadBar').hidden = !(Date.now() - last > 60_000 && $('#netOff').hidden);
   }, 3000);
 }
 

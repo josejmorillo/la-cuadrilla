@@ -1,5 +1,5 @@
 // Pantalla del plató (portátil → proyector). Es la "autoridad" de la partida: publica el estado y puntúa.
-import { createNet, NET_MODE } from './net.js';
+import { createNet, NET_MODE } from './net.js?v=20261213b';
 import { qrcode } from '../vendor/qrcode.mjs';
 import { sfx, unlockAudio, speak } from './sfx.js';
 import { TEAMS, OPTIONS, shuffle, roomCode, fmtMs, esc, norm } from './common.js';

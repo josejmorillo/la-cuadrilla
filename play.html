@@ -9,13 +9,13 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css">
-  <link rel="stylesheet" href="css/music.css">
+  <link rel="stylesheet" href="css/style.css?v=20261213b">
+  <link rel="stylesheet" href="css/music.css?v=20261213b">
 </head>
 <body class="pad">
   <header class="pad-top" id="padTop"><span id="meName">LA CUADRILLA</span><button id="meRoom" class="me-room" type="button"></button><span id="meTeam"></span></header>
-  <div id="deadBar" class="dead-bar">📺 La pantalla no da señales. ¿Han abierto otra sala? <button id="deadRoom" type="button">Cambiar sala</button></div>
-  <div id="netOff" class="net-off" role="alert">
+  <div id="deadBar" class="dead-bar" hidden>📺 Sin señal de la pantalla <button id="deadRoom" type="button">Cambiar sala</button></div>
+  <div id="netOff" class="net-off" role="alert" hidden>
     <div class="net-off-emoji">📵</div>
     <h2>Sin conexión</h2>
     <p>Reconectando… Tus toques no llegan ahora mismo.</p>
@@ -97,6 +97,6 @@
   <div class="p-toast" id="pToast"></div>
 
   <script src="vendor/gsap.min.js"></script>
-  <script type="module" src="js/play.js"></script>
+  <script type="module" src="js/play.js?v=20261213b"></script>
 </body>
 </html>

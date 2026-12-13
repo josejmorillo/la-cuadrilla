@@ -322,13 +322,13 @@ body.pad {
   position: fixed; inset: 0; z-index: 9999; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
   padding: 24px; text-align: center; background: rgba(40, 0, 8, .92); color: #fff4dc;
 }
-.net-off.on { display: flex; }
+.net-off:not([hidden]) { display: flex; }
 .net-off-emoji { font-size: 4rem; animation: netOffPulse 1.2s ease-in-out infinite; }
 .net-off h2 { font-family: var(--display); font-size: 1.8rem; margin: 0; }
 .net-off p { margin: 0; opacity: .85; }
 @keyframes netOffPulse { 50% { opacity: .35; } }
-.dead-bar { display: none; padding: 8px 14px; background: #7a1020; color: #fff4dc; font-size: .85rem; text-align: center; }
-.dead-bar.on { display: block; }
+.dead-bar { padding: 8px 14px; background: #7a1020; color: #fff4dc; font-size: .85rem; text-align: center; }
+.dead-bar[hidden], .net-off[hidden] { display: none; }
 .dead-bar button { font: inherit; font-weight: 800; margin-left: .4em; background: #fff4dc; color: #7a1020; border: 0; border-radius: 6px; padding: 3px 8px; }
 .pv { display: none; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 20px; min-height: 0; }
 .pv.active { display: flex; }
