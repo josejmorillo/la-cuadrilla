@@ -922,3 +922,5 @@ body.in-lobby .rc-qr { display: none; }
 .back-btn small { display: block; font-family: var(--body, inherit); font-size: .75rem; opacity: .8; margin-top: .2em; }
 .join-or { opacity: .6; font-size: .85rem; margin: 0; }
 .big-btn[hidden], #backBox[hidden] { display: none; }
+/* CAMPANAS: con 6 rondas, en pantallas estrechas la fila del lobby pasa a dos líneas */
+@media (max-width: 1240px) { .rounds-row { flex-wrap: wrap; row-gap: .6vh; } }

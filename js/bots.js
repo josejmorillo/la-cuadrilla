@@ -29,6 +29,7 @@ export function initBots({ net, base, getPlayers, getSettings, fast = false }) {
     if (s.phase === 'draw') guess(s);
     if (s.phase === 'mime') guess(s); // MÍMICA: adivinan igual que en el dibujo
     if (s.phase === 'mime' && isBot(s.drawer) && !fast && Math.random() < 0.1) later(rnd(0.3, 0.7) * (s.limitMs || 60000), () => net.set(`${base}/drawCtl/${s.turnId}`, { r: 'pass' })); // MÍMICA: alguno se rinde
+    if (s.phase === 'bells-play') bells(s); // CAMPANAS
   });
 
   function answer(s) {
@@ -91,6 +92,25 @@ export function initBots({ net, base, getPlayers, getSettings, fast = false }) {
           net.set(`${base}/guess/${s.turnId}/${id}`, { found: { ...st.found }, fails: st.fails, lastFail: st.lastFail });
         });
       }
+    }
+  }
+
+  // CAMPANAS: cada bot vivo repite el patrón; cuanto más largo, más fallan (alguno se queda sin tiempo)
+  const BELL_OK = [0.92, 0.85, 0.72, 0.58, 0.45];
+  function bells(s) {
+    const seq = Object.values(s.pat || {});
+    const limit = s.limitMs || 8000;
+    for (const id of Object.keys(s.alive || {})) {
+      if (!isBot(id)) continue;
+      const ok = Math.random() < (BELL_OK[s.hito] ?? 0.4);
+      const ms = Math.round(Math.min(limit * 0.95, seq.length * rnd(fast ? 150 : 380, fast ? 300 : 750) + rnd(200, 900)));
+      let taps = [...seq];
+      if (!ok) {
+        if (Math.random() < 0.15) continue; // se queda dormido: sin respuesta
+        const k = Math.floor(Math.random() * seq.length);
+        taps = [...seq.slice(0, k), (seq[k] + 1 + Math.floor(Math.random() * 3)) % 4];
+      }
+      later(ms, () => net.set(`${base}/bells/${s.key}/${id}`, { taps, ms }));
     }
   }
 
