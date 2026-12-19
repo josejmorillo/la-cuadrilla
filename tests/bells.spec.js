@@ -1,6 +1,6 @@
 // Ronda "La Carrera de las Campanas" en modo local: 1 pantalla + 2 móviles + bots hasta 3 por equipo.
-// Ana repite bien todos los patrones (y muy rápido) → llega a la meta y queda 1ª. Berto falla en el hito 1
-// → se estrella (su foto pasa a la cuneta) y su móvil lo dice. Al final, clasificación en la pantalla.
+// Ana repite bien todos los patrones (y muy rápido) → llega a la meta y queda 1ª. Berto falla dos veces:
+// la 1ª pierde una vida (marca con su foto), la 2ª se estrella (cuneta) y su móvil lo dice. Al final, clasificación en la pantalla.
 import { test, expect } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 
@@ -44,17 +44,27 @@ test('ronda de campanas: patrón, estrellados y clasificación', async ({ contex
     seq.forEach((b, j) => window.__lcBells.tap(w && j === 0 ? (b + 1) % 4 : b));
   }, wrong);
 
+  // Patrón 1: Ana bien, Berto mal → pierde una vida y deja su marca
   let key = await playKey(ana, null);
   await screen.screenshot({ path: `${SHOTS}/b1-turno.png` });
   await repeat(ana);
   await playKey(berto, null);
   await repeat(berto, true);
+  await expect(berto.locator('#msgText')).toHaveText('¡Pierdes una vida!', { timeout: 20_000 });
+  await expect(screen.locator('.bl-pin').first()).toBeVisible();
+
+  // Patrón 2: Berto vuelve a fallar → sin vidas, se estrella
+  key = await playKey(ana, key);
+  await repeat(ana);
+  await playKey(berto, null);
+  await repeat(berto, true);
   await expect(berto.locator('#msgText')).toHaveText('¡Te has estrellado!', { timeout: 20_000 });
-  await expect(screen.locator('.bl-run.dead').first()).toBeVisible();
+  await expect(screen.locator('#blRunners .bl-run.dead').first()).toBeVisible();
+  await screen.waitForTimeout(800);
   await screen.screenshot({ path: `${SHOTS}/b2-estrellado.png` });
 
-  // Resto de hitos: Ana siempre bien
-  for (let k = 1; k < 5; k++) {
+  // Resto: Ana siempre bien
+  for (let k = 2; k < 5; k++) {
     key = await playKey(ana, key);
     await repeat(ana);
   }

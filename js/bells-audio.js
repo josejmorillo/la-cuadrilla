@@ -1,6 +1,6 @@
 // Campanas sintetizadas con WebAudio (sin ficheros): parciales inarmónicos de campana con caída exponencial
 // y un golpe metálico al principio. Sirve para la pantalla y para el móvil.
-import { BELLS } from './bells-core.js';
+import { BELLS } from './bells-core.js?v=20261219d';
 
 // Parciales de campana de mano: [proporción, volumen, duración relativa]
 const PARTIALS = [[1, 1, 1], [2.0, 0.55, 0.7], [2.76, 0.35, 0.5], [5.4, 0.18, 0.3], [8.93, 0.08, 0.18]];

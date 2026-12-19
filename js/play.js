@@ -6,7 +6,7 @@ import { COLORS, WIDTHS, fitCanvas, drawStrokes, watchSketch } from './sketch.js
 import { contentKeys, classifyGuess, maskHtml, key, LOCK_MS, FAIL_PENALTY, WORDS_PER_PHRASE } from './draw-words.js';
 import { renderMusicPhase, stopMusicPad } from './music-pad.js';
 import { renderSleighPhase, stopSleighPad } from './sleigh-pad.js';
-import { renderBellsPhase, stopBellsPad } from './bells-pad.js'; // CAMPANAS
+import { renderBellsPhase, stopBellsPad } from './bells-pad.js?v=20261219d'; // CAMPANAS
 import { initPhotoPad, photoButtonHtml } from './photo-pad.js';
 import { initReactPad, syncReactBar } from './react-pad.js';
 

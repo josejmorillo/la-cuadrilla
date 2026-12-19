@@ -4,8 +4,8 @@
 // se manda rooms/R/bells/<key>/<pid> = { taps, ms } (ms desde que se enseñan las campanas, medido aquí).
 // Monta su propio HTML/CSS: play.html no necesita cambios.
 import { TEAMS, esc } from './common.js';
-import { BELLS, bellSvg } from './bells-core.js';
-import { createBellAudio } from './bells-audio.js';
+import { BELLS, bellSvg } from './bells-core.js?v=20261219d';
+import { createBellAudio } from './bells-audio.js?v=20261219d';
 import { serverClock } from './sleigh-core.js';
 
 let mounted = false;
@@ -13,6 +13,7 @@ let audio = null;
 let clock = null;
 let cur = null; // { key, mode, taps, sent, shownAt, timers }
 const $ = (s) => document.querySelector(s);
+const hearts = (n) => '❤️'.repeat(Math.max(0, n || 0));
 const fmtS = (ms) => `${(ms / 1000).toFixed(1).replace('.', ',')} s`;
 
 function mount() {
@@ -21,7 +22,7 @@ function mount() {
   if (!document.querySelector('link[href*="css/bells.css"]')) {
     const l = document.createElement('link');
     l.rel = 'stylesheet';
-    l.href = 'css/bells.css?v=20261219c';
+    l.href = 'css/bells.css?v=20261219d';
     document.head.appendChild(l);
   }
   document.body.insertAdjacentHTML('beforeend', `
@@ -76,7 +77,7 @@ function tap(i) {
     const el = document.querySelector(`.bp-bell[data-i="${i}"]`);
     el?.animate([{ translate: '0' }, { translate: '-10px' }, { translate: '10px' }, { translate: '0' }], { duration: 260, iterations: 2 });
     setDots(seq.length, cur.taps.length, true);
-    return send(net, base, state.key, pid, ms, `💥 <b>¡Campana equivocada!</b><br>Te has estrellado en el hito ${state.hito + 1}`);
+    return send(net, base, state.key, pid, ms, `💥 <b>¡Campana equivocada!</b><br>¡Pierdes una vida!`);
   }
   audio.ring(i);
   light(i);
@@ -97,7 +98,8 @@ export function renderBellsPhase({ state, pid, me, net, base, msg, view }) {
   ctxRef = { state, pid, net, base };
   const alive = !!state.alive?.[pid];
   const team = TEAMS[me.team] || TEAMS[0];
-  const hitoTxt = state.hitos ? `Hito ${(state.hito ?? 0) + 1} de ${state.hitos}` : '';
+  const hitoTxt = state.hitos ? `Patrón ${(state.hito ?? 0) + 1} de ${state.hitos}` : '';
+  const myLives = hearts(state.lives?.[pid]);
   switch (state.phase) {
     case 'bells-ready': {
       if (!alive) { stopBellsPad(); return msg('🔔', 'Hoy vas de público', 'Has llegado tarde a la carrera… anima a los tuyos'); }
@@ -105,8 +107,8 @@ export function renderBellsPhase({ state, pid, me, net, base, msg, view }) {
         stopBellsPad();
         cur = { key: `ready${state.turnId}`, mode: 'free', taps: [], timers: [] };
       }
-      $('#bpTop').textContent = `🔔 La carrera de las campanas · ${team.emoji}`;
-      status('📱 <b>¡Prueba las campanas!</b><br>Cada una suena distinta');
+      $('#bpTop').textContent = `🔔 La carrera de las campanas · ${team.emoji} · ${myLives}`;
+      status(`📱 <b>¡Prueba las campanas!</b><br>Cada una suena distinta · tienes ${myLives}`);
       $('#bpDots').innerHTML = '';
       $('#bpBar').style.width = '0';
       document.body.classList.remove('bp-sent', 'bp-watch');
@@ -123,7 +125,7 @@ export function renderBellsPhase({ state, pid, me, net, base, msg, view }) {
         seq.forEach((b, j) => cur.timers.push(setTimeout(() => { light(b, state.step * 0.75); setDots(seq.length, j + 1); }, Math.max(0, lead + j * state.step))));
         setDots(seq.length, 0);
       }
-      $('#bpTop').textContent = `🔔 ${hitoTxt} · ${state.n} campanadas`;
+      $('#bpTop').textContent = `🔔 ${hitoTxt} · ${state.n} 🔔 · ${myLives}`;
       status('👀 <b>¡Mira y escucha!</b><br>Memoriza el patrón');
       $('#bpBar').style.width = '0';
       document.body.classList.remove('bp-sent');
@@ -144,7 +146,7 @@ export function renderBellsPhase({ state, pid, me, net, base, msg, view }) {
         cur.bar = window.gsap?.fromTo('#bpBar', { width: '100%' }, { width: '0%', duration: (state.limitMs || 8000) / 1000, ease: 'none' });
         cur.timers.push(setTimeout(() => { if (cur && !cur.sent && cur.mode === 'play') { cur.mode = 'over'; status('⏰ <b>¡Se acabó el tiempo!</b>'); } }, state.limitMs || 8000));
       }
-      $('#bpTop').textContent = `🔔 ${hitoTxt} · ${state.n} campanadas`;
+      $('#bpTop').textContent = `🔔 ${hitoTxt} · ${state.n} 🔔 · ${myLives}`;
       return view('vBells');
     }
     case 'bells-result': {
@@ -154,9 +156,11 @@ export function renderBellsPhase({ state, pid, me, net, base, msg, view }) {
       if (!r) return crashedMsg(state, pid, msg);
       if (r.ok) {
         const medal = r.rank === 1 ? '⚡ ¡El más rápido!' : `${r.rank}º en terminar`;
-        return msg(state.last ? '🏆' : '🔔', state.last ? '¡Has llegado a la meta!' : `¡Hito ${state.hito + 1} superado!`, `${fmtS(r.ms)} · ${medal}<br><span class="ms">+${r.pts}</span>`);
+        return msg(r.meta ? '🏆' : '🔔', r.meta ? '¡Has llegado a la meta!' : '¡Avanzas un hito!', `${fmtS(r.ms)} · ${medal}<br><span class="ms">+${r.pts}</span>`);
       }
-      return msg('💥', '¡Te has estrellado!', r.tried ? `Campana equivocada en el hito ${state.hito + 1}` : `Se te acabó el tiempo en el hito ${state.hito + 1}`);
+      const why = r.tried ? 'Campana equivocada' : 'Se te acabó el tiempo';
+      if (r.lives > 0) return msg('💔', '¡Pierdes una vida!', `${why} · te quedas atrás<br>Te queda${r.lives > 1 ? 'n' : ''} ${hearts(r.lives)}`);
+      return msg('💥', '¡Te has estrellado!', `${why} · sin vidas<br>Ahora a mirar desde la cuneta`);
     }
     case 'bells-summary': {
       stopBellsPad();
@@ -165,7 +169,7 @@ export function renderBellsPhase({ state, pid, me, net, base, msg, view }) {
       const k = list.findIndex((x) => x.id === pid);
       if (k < 0) return msg('📺', 'Mira la pantalla');
       const x = list[k];
-      const what = x.h === state.hitos ? '🏆 Meta' : x.h ? `${x.h} hito${x.h > 1 ? 's' : ''}` : 'Ni un hito';
+      const what = `${x.h === state.hitos ? '🏆 Meta' : x.h ? `${x.h} hito${x.h > 1 ? 's' : ''}` : 'Ni un hito'} · ${x.lv > 0 ? hearts(x.lv) : '💥'}`;
       return msg(k === 0 ? '🥇' : k === 1 ? '🥈' : k === 2 ? '🥉' : '🔔', `${k + 1}º de ${list.length}`, `${what}${x.h ? ` · ${fmtS(x.ms)}` : ''}<br><span class="ms">+${x.pts}</span>`);
     }
     default:

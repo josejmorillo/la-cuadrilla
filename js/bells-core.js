@@ -1,6 +1,6 @@
 // Ronda "La Carrera de las Campanas" (tipo Simon): lógica pura compartida por pantalla, móvil, bots y tests.
-// 4 campanas con sonido distinto. En cada hito suena un patrón; cada jugador lo repite en su móvil.
-// El que falla se estrella en ese hito; los demás avanzan al siguiente, más largo y más rápido.
+// 4 campanas con sonido distinto. En cada ronda suena un patrón; cada jugador lo repite en su móvil.
+// Acertar = avanzar un hito; fallar = perder una vida y quedarse atrás; sin vidas = estrellado.
 
 // Campanas: color, nombre y frecuencia (sol-do-mi-sol: suenan bien juntas y se distinguen).
 export const BELLS = [
@@ -10,7 +10,7 @@ export const BELLS = [
   { color: '#1d70d6', name: 'Azul', f: 783.99 },
 ];
 
-// Hitos: n = campanadas del patrón, step = ms entre campanadas al enseñarlo.
+// Rondas (una por hito de la carretera): n = campanadas del patrón, step = ms entre campanadas al enseñarlo.
 export const HITOS = [
   { n: 3, step: 720 },
   { n: 4, step: 640 },
@@ -22,10 +22,11 @@ export const HITOS = [
 // Puntos escalonados por hito superado y extra por rapidez entre los que lo superan (1º, 2º, 3º, 4º).
 export const HITO_PTS = [5, 8, 12, 16, 20];
 export const SPEED_PTS = [5, 3, 2, 1];
-export const META_BONUS = 10; // por llegar a la meta (superar todos los hitos)
+export const META_BONUS = 10; // por llegar a la meta (acertar todos los patrones)
+export const LIVES = 2; // vidas por defecto (lobby: 1-3)
 
 // Tiempo para repetir el patrón (ms), desde que el móvil enseña las campanas.
-export const limitFor = (n) => 3000 + n * 1000;
+export const limitFor = (n) => 2000 + n * 800;
 
 // Patrón aleatorio: en el primer hito sin repetir campana seguida; luego, nunca 3 iguales seguidas.
 export function makePattern(n, hito = 0, rnd = Math.random) {

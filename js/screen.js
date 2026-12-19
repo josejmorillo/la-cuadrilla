@@ -15,8 +15,8 @@ import { INSTRUMENTS } from './music-core.js';
 import { isValidPhrase } from './draw-words.js';
 import { roundMusic } from './round-music.js';
 import { roundSleigh } from './round-sleigh.js';
-import { roundBells } from './round-bells.js'; // CAMPANAS
-import { voiceTemplates as bellsVoice } from './jokes-bells.js'; // CAMPANAS
+import { roundBells } from './round-bells.js?v=20261219d'; // CAMPANAS
+import { voiceTemplates as bellsVoice } from './jokes-bells.js?v=20261219d'; // CAMPANAS
 import { initBots } from './bots.js';
 import { pickQuestions, markPlayed } from './quiz-pick.js';
 import { runCredits, forget, notQuote } from './credits.js';
@@ -33,7 +33,7 @@ const net = await createNet();
 const room = (P.get('room') || roomCode()).toUpperCase();
 const base = `rooms/${room}`;
 
-let settings = { teams: 2, seconds: 6, voice: true, rounds: { quiz: true, draw: true, mime: true, music: true, sleigh: true, bells: true /* CAMPANAS */ }, bellsHitos: 5, drawSecs: 45, drawTurns: 0, mimeSecs: 60, mimeTurns: 0 /* MÍMICA */, quizCount: 12, musicLevel: 'normal', sleighLevel: 'normal' }; // drawTurns: dibujos por equipo (0 = todos)
+let settings = { teams: 2, seconds: 6, voice: true, rounds: { quiz: true, draw: true, mime: true, music: true, sleigh: true, bells: true /* CAMPANAS */ }, bellsHitos: 5, bellsLives: 2, drawSecs: 45, drawTurns: 0, mimeSecs: 60, mimeTurns: 0 /* MÍMICA */, quizCount: 12, musicLevel: 'normal', sleighLevel: 'normal' }; // drawTurns: dibujos por equipo (0 = todos)
 let customPhrases = [];
 let players = {};
 let questions = []; // las de la PRÓXIMA partida (elegidas en el lobby para poder precalentar la voz)
@@ -467,6 +467,7 @@ async function initLobby() {
   $('#rSleigh').onchange = (e) => { settings.rounds.sleigh = e.target.checked; renderTeams(); };
   $('#rBells').onchange = (e) => { settings.rounds.bells = e.target.checked; renderTeams(); }; // CAMPANAS
   $('#bellsHitos').onchange = (e) => { settings.bellsHitos = Number(e.target.value); }; // CAMPANAS
+  $('#bellsLives').onchange = (e) => { settings.bellsLives = Number(e.target.value); }; // CAMPANAS
   // Bots de prueba: rellenan cada equipo hasta N miembros (0 = quitar). También con ?bots=2|3
   $('#botsSeg').addEventListener('click', (e) => {
     const n = e.target.dataset.bots;

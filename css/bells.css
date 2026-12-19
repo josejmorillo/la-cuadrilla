@@ -46,6 +46,12 @@
 .bl-run.named .bl-n { display: block; }
 .bl-boom { display: none; position: absolute; top: -18%; right: -22%; font-size: calc(var(--s, 40px) * .6); }
 .bl-run.dead { z-index: 1; }
+.bl-lv { position: absolute; top: -14%; left: 50%; translate: -50% 0; font-size: calc(var(--s, 40px) * .26); letter-spacing: -.15em; white-space: nowrap; }
+.bl-run.dead .bl-lv { display: none; }
+/* marcas de los que fallaron: foto pequeña con 💔 donde se quedaron */
+.bl-pin { z-index: 1; opacity: .85; }
+.bl-pin .ava { filter: saturate(.5); }
+.bl-heart { position: absolute; top: -15%; right: -18%; font-size: calc(var(--s, 40px) * .5); animation: bl-boom .5s ease-out both; }
 .bl-run.dead .ava { filter: grayscale(1) brightness(.85); animation: bl-crash .7s ease-out both; }
 .bl-run.dead .bl-boom { display: block; animation: bl-boom .6s ease-out both; }
 .bl-run.dead .bl-n { background: #555; }
@@ -65,6 +71,7 @@
 .bl-rank li > span:not(.ava) { flex: 1; }
 .bl-fast .ava, .bl-rank .ava { width: 1.9em; height: 1.9em; flex: none; }
 .bl-rank li em { font-style: normal; }
+.bl-rank li u { text-decoration: none; min-width: 3.2em; text-align: center; letter-spacing: -.1em; }
 .bl-rank li small { opacity: .75; min-width: 4em; text-align: right; }
 .bl-rank li i { font-style: normal; font-family: var(--display); color: var(--gold); min-width: 2.6em; text-align: right; }
 
