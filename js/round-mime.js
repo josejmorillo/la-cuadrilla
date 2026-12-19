@@ -10,12 +10,12 @@
 // Para quitar la ronda: borrar este fichero, mime-words.js, jokes-mime.js, el bloque «MÍMICA» de
 // css/style.css y las líneas marcadas «MÍMICA» (grep -n MÍMICA js/*.js *.html css/*.css).
 import { TEAMS, esc } from './common.js';
-import { wordJoke, failJoke } from './jokes.js';
+import { wordJoke, failJoke } from './jokes.js?v=20261219c';
 import { mimeTurnJokes, mimeIntro } from './jokes-mime.js';
-import { turnOrder, ingest, scoreTurn } from './round-draw.js';
+import { turnOrder, ingest, scoreTurn } from './round-draw.js?v=20261219c';
 import { isValidPhrase, wordPoints, FAIL_PENALTY, DRAWER_BONUS, HINT_AT, pickHint, maskHtml, parsePhrase, WORDS_PER_PHRASE } from './draw-words.js';
 import { MIME_PHRASES } from './mime-words.js';
-import { monoHtml } from './tally.js';
+import { monoHtml } from './tally.js?v=20261219c';
 
 const foundMap = (st) => Object.fromEntries(Object.keys(st.words).map((j) => [j, true]));
 
@@ -152,7 +152,7 @@ function toaster($) {
   return { push(ev) { queue.push(ev); if (!busy) next(); }, clear() { queue.length = 0; } };
 }
 
-// Espera a que se completen las 3 palabras, el mimo se rinda (o P en el portátil), se acabe el tiempo
+// Espera a que se completen las 3 palabras, el mimo se rinda (o R en el portátil), se acabe el tiempo
 // o se aborte la partida (Esc). Pistas de letras al HINT_AT del tiempo, como en el dibujo.
 function mimeTurn(ctx, { common, guessers, limitMs, prompt }) {
   const { net, base, $, sfx, publish } = ctx;

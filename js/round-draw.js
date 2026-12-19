@@ -5,7 +5,7 @@
 // todo el mundo. Al final, clasificación individual: los mejores y los paquetes.
 import { TEAMS, esc } from './common.js';
 import { fitCanvas, drawStrokes, watchSketch } from './sketch.js';
-import { turnJokes, wordJoke, failJoke } from './jokes.js';
+import { turnJokes, wordJoke, failJoke } from './jokes.js?v=20261219c';
 import { voicedTpl } from './voice.js';
 import { DRAW_PHRASES, isValidPhrase, fillPersona, wordPoints, FAIL_PENALTY, DRAWER_BONUS, HINT_AT, pickHint, maskHtml, parsePhrase, WORDS_PER_PHRASE } from './draw-words.js';
 
@@ -202,7 +202,7 @@ function toaster($) {
   return { push(ev) { queue.push(ev); if (!busy) next(); }, clear() { queue.length = 0; } };
 }
 
-// Espera a que se completen las 3 palabras, el dibujante se rinda (o P en el portátil), se acabe el
+// Espera a que se completen las 3 palabras, el dibujante se rinda (o R en el portátil), se acabe el
 // tiempo o se aborte la partida (Esc). Las pistas de letras se publican al HINT_AT del tiempo.
 function drawTurn(ctx, { common, guessers, limitMs, canvas, prompt }) {
   const { net, base, $, sfx, publish } = ctx;

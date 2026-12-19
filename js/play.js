@@ -1,11 +1,12 @@
 // Mando en el móvil. Mide el tiempo de respuesta localmente (performance.now) para que la latencia de red no influya.
 import { createNet } from './net.js?v=20261219b';
 import { TEAMS, OPTIONS, fmtMs, esc, norm } from './common.js';
-import { personalLine } from './jokes.js';
+import { personalLine } from './jokes.js?v=20261219c';
 import { COLORS, WIDTHS, fitCanvas, drawStrokes, watchSketch } from './sketch.js';
 import { contentKeys, classifyGuess, maskHtml, key, LOCK_MS, FAIL_PENALTY, WORDS_PER_PHRASE } from './draw-words.js';
 import { renderMusicPhase, stopMusicPad } from './music-pad.js';
 import { renderSleighPhase, stopSleighPad } from './sleigh-pad.js';
+import { renderBellsPhase, stopBellsPad } from './bells-pad.js'; // CAMPANAS
 import { initPhotoPad, photoButtonHtml } from './photo-pad.js';
 import { initReactPad, syncReactBar } from './react-pad.js';
 
@@ -572,6 +573,8 @@ function render() {
   stopMusicPad();
   if (state.phase.startsWith('sleigh')) return renderSleighPhase({ state, pid, me, net, base, msg, view });
   stopSleighPad();
+  if (state.phase.startsWith('bells')) return renderBellsPhase({ state, pid, me, net, base, msg, view }); // CAMPANAS
+  stopBellsPad();
   const excluded = Object.values(state.excluded || {});
   const isAboutMe = excluded.includes(pid);
 

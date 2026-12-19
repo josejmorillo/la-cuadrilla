@@ -187,7 +187,7 @@ export function scoresJoke(teams) {
   const first = sorted[0];
   const last = sorted[sorted.length - 1];
   if (first.score === last.score) return 'Empate técnico. O empate de incompetencia, según se mire.';
-  return Math.random() < 0.5 ? pick('teamFirst', { team: first.name }) : pick('teamLast', { team: last.name });
+  return pick('teamFirst', { team: first.name }); // 2026-12-19: solo del líder, sin rematar a los de abajo
 }
 
 // Todas las plantillas (para precalentar la voz pro).

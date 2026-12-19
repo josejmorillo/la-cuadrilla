@@ -9,7 +9,7 @@ import { TEAMS, esc } from './common.js';
 import { voicedTpl } from './voice.js';
 
 export const PTS = { ok: 10, fail: -5, fast: 5, drawer: 5, star: 5, crash: -5 };
-export const ROUND_ICON = { quiz: '❓', draw: '✏️', mime: '🎭' /* MÍMICA */, music: '🎵', sleigh: '🦌' };
+export const ROUND_ICON = { quiz: '❓', draw: '✏️', mime: '🎭' /* MÍMICA */, music: '🎵', sleigh: '🦌', bells: '🔔' /* CAMPANAS */ };
 
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 export const sign = (v) => (v > 0 ? `+${v}` : v < 0 ? `−${-v}` : '0');
@@ -24,6 +24,7 @@ const TOP = {
   mimer: ['Marcel Marceau', 'Actor del año', 'Chaplin de barrio'], // MÍMICA
   music: ['Virtuoso', 'Mozart de barrio', 'Ritmo en las venas'],
   sleigh: ['Motor a reacción', 'Turbo navideño', 'Pedorro mayor'],
+  bells: ['Campanero mayor', 'Oído absoluto', 'Memoria de elefante'], // CAMPANAS
 };
 const WORST = ['Pobrecito', '¿Podemos echarlo?', 'Lastre oficial', 'Decorativo', 'Mejor ni hablar', 'Que alguien le ayude'];
 const GOOD = ['Cumplidor', 'Aporta', 'Majete', 'Hace lo que puede', 'Fiable'];
@@ -158,6 +159,16 @@ const WIN_LINES = [
   'Y el equipo que se va a poner insoportable durante la cena es…',
   'Con la humildad que les caracteriza, ganan esta ronda…',
 ];
+// Remate tras decir quién manda en la general (2026-12-19: solo del líder, nada de los de abajo)
+const LEAD_TAILS = [
+  'Disfrutadlo, que dura poco.',
+  'Humildad, por favor.',
+  'Qué bonito es vivir engañados.',
+  'Que no se os suba el turrón a la cabeza.',
+  'Disfrutadlo, que esto en casa no os pasa.',
+  'Ya veréis qué poco os dura la sonrisa.',
+];
+const TIE_TAILS = ['Empate técnico. O de incompetencia, según se mire.', 'Tanto esfuerzo para acabar igual.'];
 const RECAP_JOKES = [
   'A los de la derecha: no pasa nada, en Navidad se perdona todo. Casi todo.',
   'Los de la medalla, a presumir. Los del payaso, a fregar.',
@@ -198,7 +209,7 @@ function hush(ctx) {
 
 // Para precalentar la voz pro: frases y plantillas del recuento, y los títulos (se dicen como hueco).
 export const tallyVoice = () => [
-  ...PYR_JOKES, ...PYR_SOLO, ...WIN_LINES, ...RECAP_JOKES, ...SHUT_UP,
+  ...PYR_JOKES, ...PYR_SOLO, ...WIN_LINES, ...LEAD_TAILS, ...TIE_TAILS, ...RECAP_JOKES, ...SHUT_UP,
   'Y ahora, la suma de todas las rondas.',
   'El mejor: {best}, «{bt}», con {bp}.', 'El menos malo: {best}, con {bp}.',
   ' Y el peor… {worst}, con {wp}.', ' Y los peores… {worst}, con {wp}.',
@@ -396,6 +407,7 @@ export async function runTally(ctx, round, roundNo) {
     const leaders = teams.map((t, ti) => ti).filter((ti) => scores[ti] === lead);
     await say(leaders.length > 1 ? voicedTpl('En la general, empate a {pts}.', { pts: spokenPts(lead) })
       : voicedTpl(`En la general manda${/^L[oa]s /.test(teams[leaders[0]].name) ? 'n' : ''} {team}, con {pts}.`, { team: lower(teams[leaders[0]].name), pts: spokenPts(lead) }));
+    await say(pick(leaders.length > 1 ? TIE_TAILS : LEAD_TAILS));
   }
   await h.nap(500);
   await h.quiet;

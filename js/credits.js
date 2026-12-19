@@ -3,7 +3,7 @@
 // y alguna frase que el presentador ha dicho de él durante la noche (sacada de lo que se ha ido diciendo: said).
 // Espacio: salta al FIN.
 import { TEAMS, esc } from './common.js';
-import { monoHtml, setMood } from './tally.js';
+import { monoHtml, setMood } from './tally.js?v=20261219c';
 import { startCreditsMusic } from './credits-music.js';
 
 // Todo lo que dice el presentador queda apuntado aquí (sfx.speak) para citarlo en los créditos.

@@ -3,18 +3,20 @@ import { createNet, NET_MODE } from './net.js?v=20261219b';
 import { qrcode } from '../vendor/qrcode.mjs';
 import { sfx, unlockAudio, speak } from './sfx.js';
 import { TEAMS, OPTIONS, shuffle, roomCode, fmtMs, esc, norm } from './common.js';
-import { PTS, sign, pop, maybeJoke, clearPops, runTally, runFinal, tallyVoice, tallyWords } from './tally.js';
-import { revealJokes, scoresJoke, loserJoke, voiceTemplates as quizVoice } from './jokes.js';
+import { PTS, sign, pop, maybeJoke, clearPops, runTally, runFinal, tallyVoice, tallyWords } from './tally.js?v=20261219c';
+import { revealJokes, scoresJoke, loserJoke, voiceTemplates as quizVoice } from './jokes.js?v=20261219c';
 import { voiceTemplates as musicVoice } from './jokes-music.js';
 import { voiceTemplates as sleighVoice } from './jokes-sleigh.js';
 import { voiceCfg, saveVoiceCfg, premiumReady, voiceProblem, listVoices, voicePending, prewarm, clearVoiceCache, voiceIdle, stopVoice, preload, voiceCredits, browserVoiceFor, tplFragments, slotText, voiceSpent } from './voice.js';
-import { roundDraw } from './round-draw.js';
-import { roundMime } from './round-mime.js'; // MÍMICA
+import { roundDraw } from './round-draw.js?v=20261219c';
+import { roundMime } from './round-mime.js?v=20261219c'; // MÍMICA
 import { mimeVoice } from './jokes-mime.js'; // MÍMICA
 import { INSTRUMENTS } from './music-core.js';
 import { isValidPhrase } from './draw-words.js';
 import { roundMusic } from './round-music.js';
 import { roundSleigh } from './round-sleigh.js';
+import { roundBells } from './round-bells.js'; // CAMPANAS
+import { voiceTemplates as bellsVoice } from './jokes-bells.js'; // CAMPANAS
 import { initBots } from './bots.js';
 import { pickQuestions, markPlayed } from './quiz-pick.js';
 import { runCredits, forget, notQuote } from './credits.js';
@@ -31,7 +33,7 @@ const net = await createNet();
 const room = (P.get('room') || roomCode()).toUpperCase();
 const base = `rooms/${room}`;
 
-let settings = { teams: 2, seconds: 6, voice: true, rounds: { quiz: true, draw: true, mime: true, music: true, sleigh: true }, drawSecs: 45, drawTurns: 0, mimeSecs: 60, mimeTurns: 0 /* MÍMICA */, quizCount: 12, musicLevel: 'normal', sleighLevel: 'normal' }; // drawTurns: dibujos por equipo (0 = todos)
+let settings = { teams: 2, seconds: 6, voice: true, rounds: { quiz: true, draw: true, mime: true, music: true, sleigh: true, bells: true /* CAMPANAS */ }, bellsHitos: 5, drawSecs: 45, drawTurns: 0, mimeSecs: 60, mimeTurns: 0 /* MÍMICA */, quizCount: 12, musicLevel: 'normal', sleighLevel: 'normal' }; // drawTurns: dibujos por equipo (0 = todos)
 let customPhrases = [];
 let players = {};
 let questions = []; // las de la PRÓXIMA partida (elegidas en el lobby para poder precalentar la voz)
@@ -123,7 +125,7 @@ async function abortGame() {
   running = false;
   stopVoice();
   window.dispatchEvent(new Event('lc-abort'));
-  await Promise.all(['answers', 'draw', 'drawCtl', 'guess', 'music', 'sleigh', 'sleighLive'].map((k) => net.remove(`${base}/${k}`)));
+  await Promise.all(['answers', 'draw', 'drawCtl', 'guess', 'music', 'sleigh', 'sleighLive', 'bells' /* CAMPANAS */].map((k) => net.remove(`${base}/${k}`)));
   await net.set(`${base}/state`, { phase: 'lobby', teams: settings.teams, seq: ++seq, room });
   const u = new URL(location.href);
   u.searchParams.set('room', room);
@@ -211,7 +213,7 @@ function renderTeams() {
     }
     li.onclick = () => { if (confirm(`¿Expulsar a ${li.textContent}?`)) net.remove(`${base}/players/${li.dataset.id}`); };
   });
-  $('#startBtn').disabled = !((settings.rounds.quiz && questions.length) || settings.rounds.draw || settings.rounds.mime /* MÍMICA */ || settings.rounds.music || settings.rounds.sleigh);
+  $('#startBtn').disabled = !((settings.rounds.quiz && questions.length) || settings.rounds.draw || settings.rounds.mime /* MÍMICA */ || settings.rounds.music || settings.rounds.sleigh || settings.rounds.bells /* CAMPANAS */);
 }
 
 // Formatos admitidos: [preguntas] o { "preguntas": [...], "frases": ["Papá Noel en calzonas", ...] }
@@ -280,6 +282,7 @@ function voiceLines() {
       ['chistes de la orquesta', on('music') ? [...parts(['¡La orquesta de {team}! Tocad en el móvil, mirad la pantalla.', ...musicVoice()]),
         ...INSTRUMENTS.map((i) => `${i.art} ${i.name.toLowerCase()}`)] : []],
       ['chistes de los renos', on('sleigh') ? [...parts(['¡Nuevo récord! {team}, {t} segundos.', ...sleighVoice()]), 'pino', 'muñeco de nieve', 'regalo'] : []],
+      ['chistes de las campanas', on('bells') ? parts(bellsVoice()) : []], // CAMPANAS
     ],
   };
 }
@@ -462,6 +465,8 @@ async function initLobby() {
   $('#rMime').onchange = (e) => { settings.rounds.mime = e.target.checked; renderTeams(); }; // MÍMICA
   $('#rMusic').onchange = (e) => { settings.rounds.music = e.target.checked; renderTeams(); };
   $('#rSleigh').onchange = (e) => { settings.rounds.sleigh = e.target.checked; renderTeams(); };
+  $('#rBells').onchange = (e) => { settings.rounds.bells = e.target.checked; renderTeams(); }; // CAMPANAS
+  $('#bellsHitos').onchange = (e) => { settings.bellsHitos = Number(e.target.value); }; // CAMPANAS
   // Bots de prueba: rellenan cada equipo hasta N miembros (0 = quitar). También con ?bots=2|3
   $('#botsSeg').addEventListener('click', (e) => {
     const n = e.target.dataset.bots;
@@ -498,14 +503,15 @@ async function initLobby() {
   $('#startBtn').onclick = () => startGame();
   document.querySelectorAll('[data-round]').forEach((b) => { b.onclick = () => startGame(b.dataset.round); });
   // ?ronda=dibujo | preguntas → deja marcada solo esa ronda
-  const only = { dibujo: 'draw', mimica: 'mime' /* MÍMICA */, preguntas: 'quiz', musica: 'music', renos: 'sleigh' }[P.get('ronda')];
+  const only = { dibujo: 'draw', mimica: 'mime' /* MÍMICA */, preguntas: 'quiz', musica: 'music', renos: 'sleigh', campanas: 'bells' /* CAMPANAS */ }[P.get('ronda')];
   if (only) {
-    settings.rounds = { quiz: only === 'quiz', draw: only === 'draw', mime: only === 'mime' /* MÍMICA */, music: only === 'music', sleigh: only === 'sleigh' };
+    settings.rounds = { quiz: only === 'quiz', draw: only === 'draw', mime: only === 'mime' /* MÍMICA */, music: only === 'music', sleigh: only === 'sleigh', bells: only === 'bells' /* CAMPANAS */ };
     $('#rQuiz').checked = settings.rounds.quiz;
     $('#rDraw').checked = settings.rounds.draw;
     $('#rMime').checked = settings.rounds.mime; // MÍMICA
     $('#rMusic').checked = settings.rounds.music;
     $('#rSleigh').checked = settings.rounds.sleigh;
+    $('#rBells').checked = settings.rounds.bells; // CAMPANAS
     renderTeams();
   }
   if (Number(P.get('bots')) > 0) bots.fill(Number(P.get('bots')));
@@ -550,7 +556,7 @@ function backToLobby() {
   running = false;
   scores = [0, 0, 0];
   pstats = {};
-  ['answers', 'draw', 'drawCtl', 'guess', 'music', 'sleigh', 'sleighLive'].forEach((k) => net.remove(`${base}/${k}`));
+  ['answers', 'draw', 'drawCtl', 'guess', 'music', 'sleigh', 'sleighLive', 'bells' /* CAMPANAS */].forEach((k) => net.remove(`${base}/${k}`));
   show('lobby');
   refreshQuestions(); // otra tanda para la siguiente partida
   publish({ phase: 'lobby' });
@@ -563,6 +569,7 @@ const ROUNDS = {
   mime: { title: '¡MÍMICA!', run: () => roundMime(drawCtx), ok: () => true }, // MÍMICA
   music: { title: '¡LA ORQUESTA!', run: () => roundMusic(drawCtx), ok: () => true },
   sleigh: { title: '¡LOS RENOS DEL POLVORÓN!', run: () => roundSleigh(drawCtx), ok: () => true },
+  bells: { title: '¡LA CARRERA DE LAS CAMPANAS!', run: () => roundBells(drawCtx), ok: () => true }, // CAMPANAS
 };
 
 // only = id de ronda para probarla directamente (botones "Probar ronda")
@@ -584,7 +591,7 @@ async function startGame(only = null) {
   if (settings.voice) preload(voiceNames()); // nombres de los que juegan: pocos caracteres y se reutilizan en todos los chistes
   // Preguntas: siempre con la voz del navegador (decisión 2026-12-11: los créditos de ElevenLabs, para los chistes).
   if (settings.rounds.quiz && ids.includes('quiz')) { browserVoiceFor(questions.map((q) => q.q)); notQuote(questions.map((q) => q.q)); }
-  await Promise.all(['answers', 'draw', 'drawCtl', 'guess', 'music', 'sleigh', 'sleighLive'].map((k) => net.remove(`${base}/${k}`)));
+  await Promise.all(['answers', 'draw', 'drawCtl', 'guess', 'music', 'sleigh', 'sleighLive', 'bells' /* CAMPANAS */].map((k) => net.remove(`${base}/${k}`)));
 
   for (let r = 0; r < plan.length && running; r++) {
     skipRound = false;
