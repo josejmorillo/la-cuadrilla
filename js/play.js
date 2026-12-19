@@ -1,5 +1,5 @@
 // Mando en el móvil. Mide el tiempo de respuesta localmente (performance.now) para que la latencia de red no influya.
-import { createNet } from './net.js?v=20261219a';
+import { createNet } from './net.js?v=20261219b';
 import { TEAMS, OPTIONS, fmtMs, esc, norm } from './common.js';
 import { personalLine } from './jokes.js';
 import { COLORS, WIDTHS, fitCanvas, drawStrokes, watchSketch } from './sketch.js';
@@ -178,10 +178,16 @@ function renderJoin() {
 }
 
 // ---------- partida ----------
+function resetAnswers() {
+  for (const k of Object.keys(answered)) delete answered[k];
+  shownKey = '';
+}
+// clave de la pregunta: número + texto (por si llega otra partida sin pasar por el lobby)
+const qk = () => `${state.i}|${state.text || ''}`;
 function renderAnswer() {
-  const key = `answer-${state.i}`;
-  if (answered[state.i]) {
-    const a = answered[state.i];
+  const key = `answer-${qk()}`;
+  if (answered[qk()]) {
+    const a = answered[qk()];
     return msg(OPTIONS[a.c].shape, '¡Enviado!', `<b class="ms">${fmtMs(a.ms)}</b>`);
   }
   if (shownKey === key) return view('vAnswer');
@@ -197,10 +203,10 @@ function renderAnswer() {
   grid.querySelectorAll('.pad-btn').forEach((b) => {
     b.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      if (answered[state.i] || state.phase !== 'answer') return;
+      if (answered[qk()] || state.phase !== 'answer') return;
       const ms = Math.max(0, Math.round(performance.now() - shownAt));
       const c = Number(b.dataset.k);
-      answered[state.i] = { c, ms };
+      answered[qk()] = { c, ms };
       net.set(`${base}/answers/${state.i}/${pid}`, { c, ms });
       buzz(30);
       render();
@@ -569,6 +575,9 @@ function render() {
   const excluded = Object.values(state.excluded || {});
   const isAboutMe = excluded.includes(pid);
 
+  // Partida nueva (o cortada con Esc×2): olvidar las respuestas de la anterior. Iban por número de pregunta y
+  // el móvil se quedaba en «¡Enviado!» con los botones viejos hasta volver a entrar.
+  if (state.phase === 'lobby') resetAnswers();
   switch (state.phase) {
     case 'lobby':
       return msg(team.emoji, '¡Estás dentro!', `Equipo <b>${esc(team.name)}</b><br>Espera a que empiece la gala`
@@ -578,7 +587,7 @@ function render() {
     case 'question':
       return isAboutMe
         ? msg('😏', 'Esta va de ti', 'No puntúas… pero disfruta')
-        : msg('👀', '¡Atento!', `Pregunta ${state.i + 1} de ${state.total}`);
+        : msg('👀', state.text || '¡Atento!', `Pregunta ${state.i + 1} de ${state.total} · ¡atento!`);
     case 'answer':
       return isAboutMe ? msg('😏', 'Esta va de ti', 'Mira cómo sufren') : renderAnswer();
     case 'reveal':

@@ -48,8 +48,8 @@ test('dibujo: espera a quien se cae, vuelve con «Volver como» y sigue', async 
   await expect(screen.locator('#waitBox')).toBeHidden({ timeout: 10_000 });
   await expect(screen.locator('#roomCorner .rc-off')).toBeEmpty();
 
-  // pausa manual: W la pide; en el siguiente punto de espera se para y Espacio la quita
-  await screen.keyboard.press('w');
+  // pausa manual: P la pide; en el siguiente punto de espera se para y Espacio la quita
+  await screen.keyboard.press('p');
   await expect(screen.locator('#waitTitle')).toHaveText('⏸️ PAUSA', { timeout: 60_000 });
   await screen.keyboard.press('Space');
   await expect(screen.locator('#waitBox')).toBeHidden();
@@ -62,4 +62,29 @@ test('index: botón para volver a la última sala', async ({ page }) => {
   await page.goto('/index.html');
   await expect(page.locator('#back')).toHaveText('▶ Volver como Jose · sala ABCD');
   await expect(page.locator('#back')).toHaveAttribute('href', 'play.html?room=ABCD&auto=1');
+});
+
+test('cortar la partida (Esc×2) y empezar otra: el móvil vuelve a contestar sin reentrar', async ({ context }) => {
+  test.setTimeout(120_000);
+  const screen = await context.newPage();
+  await screen.setViewportSize({ width: 1280, height: 720 });
+  await screen.goto('/screen.html?net=local&room=CORT&fast');
+  const ana = await phone(context, 'CORT', 'Ana', 0);
+  await phone(context, 'CORT', 'Berto', 1);
+  const startQuiz = async () => {
+    await screen.uncheck('#rDraw'); await screen.uncheck('#rMime'); await screen.uncheck('#rMusic'); await screen.uncheck('#rSleigh');
+    await screen.click('#startBtn');
+  };
+  await startQuiz();
+  await expect(ana.locator('#msgText')).not.toHaveText('¡Atento!', { timeout: 20_000 }); // en «question» sale la pregunta
+  await ana.waitForSelector('#vAnswer.active .pad-btn', { timeout: 20_000 });
+  await ana.locator('.pad-btn').first().click();
+  await expect(ana.locator('#msgText')).toHaveText('¡Enviado!');
+  await screen.keyboard.press('Escape'); await screen.keyboard.press('Escape');
+  await screen.waitForURL(/keep|room=CORT/);
+  await expect(ana.locator('#msgText')).toHaveText('¡Estás dentro!', { timeout: 15_000 });
+  await screen.waitForSelector('#startBtn');
+  await startQuiz();
+  await ana.waitForSelector('#vAnswer.active .pad-btn', { timeout: 30_000 });
+  await expect(screen.locator('#qCounter')).toHaveText(/Pregunta 1 \//); // en la 1ª: antes salía «¡Enviado!» de la partida anterior
 });

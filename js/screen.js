@@ -1,5 +1,5 @@
 // Pantalla del plató (portátil → proyector). Es la "autoridad" de la partida: publica el estado y puntúa.
-import { createNet, NET_MODE } from './net.js?v=20261219a';
+import { createNet, NET_MODE } from './net.js?v=20261219b';
 import { qrcode } from '../vendor/qrcode.mjs';
 import { sfx, unlockAudio, speak } from './sfx.js';
 import { TEAMS, OPTIONS, shuffle, roomCode, fmtMs, esc, norm } from './common.js';
@@ -53,7 +53,7 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'Space' && running) { e.preventDefault(); skipFn?.(); }
   if (e.code === 'KeyN' && running) { skipRound = true; skipFn?.(); } // saltar a la siguiente ronda
   if (e.code === 'Escape' && running) abortGame();
-  if ((e.code === 'KeyW' || e.code === 'Pause') && running) togglePause();
+  if ((e.code === 'KeyP' || e.code === 'KeyW' || e.code === 'Pause') && running) togglePause();
 });
 
 // ---------- pausa / espera a jugadores ----------
@@ -67,7 +67,7 @@ function togglePause() {
   pauseReq = !pauseReq;
   if (!pauseReq && waitRelease) { waitRelease(); return; }
   const el = $('#waitBox');
-  if (pauseReq && el.hidden) hint('⏸️ Pausa al acabar este turno · W otra vez = cancelar');
+  if (pauseReq && el.hidden) hint('⏸️ Pausa al acabar este turno · P otra vez = cancelar');
 }
 function hint(text) {
   const el = document.createElement('div');
@@ -85,7 +85,7 @@ async function waitPlayers(ids = []) {
     const off = offline(ids).map((id) => players[id].name);
     $('#waitTitle').textContent = pauseReq ? '⏸️ PAUSA' : `Esperando a ${off.join(', ')}…`;
     $('#waitSub').innerHTML = pauseReq
-      ? 'Pulsa <b>W</b> o <b>ESPACIO</b> para seguir'
+      ? 'Pulsa <b>P</b> o <b>ESPACIO</b> para seguir'
       : `📵 Se ha${off.length > 1 ? 'n' : ''} quedado sin conexión · para volver: escanear el QR y «Volver»<br>Pulsa <b>ESPACIO</b> para seguir sin esperar`;
   };
   draw();

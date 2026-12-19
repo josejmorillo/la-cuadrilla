@@ -281,7 +281,7 @@ function drawTurn(ctx, { common, guessers, limitMs, canvas, prompt }) {
       pub();
       if (Object.keys(st.words).length === WORDS_PER_PHRASE) setTimeout(() => finish('done'), 1500);
     });
-    const onKey = (e) => { if (e.code === 'KeyP') finish('pass'); };
+    const onKey = (e) => { if (e.code === 'KeyR') finish('pass'); }; // R = se rinde (P es la pausa)
     const onAbort = () => finish('abort');
     document.addEventListener('keydown', onKey);
     window.addEventListener('lc-abort', onAbort);

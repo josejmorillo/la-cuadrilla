@@ -49,6 +49,7 @@ function mount() {
         <canvas id="phCanvas" width="${OUT}" height="${OUT}"></canvas>
         <div class="ph-count" id="phCount"></div>
       </div>
+      <div class="ph-actions" id="phActions"></div>
       <p class="ph-tip" id="phTip"></p>
       <div class="ph-target" id="phTarget">
         <button type="button" data-t="photo">📷 Ajustar foto</button><button type="button" data-t="skin">🎭 Ajustar disfraz</button>
@@ -59,7 +60,6 @@ function mount() {
         <button type="button" id="phRot90" aria-label="Girar 90 grados">⤾ 90°</button>
         <button type="button" id="phReset">↺ Recolocar</button></div>
       <div class="ph-skins" id="phSkins">${SKINS.map((s) => `<button type="button" data-s="${s.id}" title="${s.name}">${s.icon}<small>${s.name}</small></button>`).join('')}</div>
-      <div class="ph-actions" id="phActions"></div>
       <button type="button" class="ph-close" id="phClose" aria-label="Cerrar">✖</button>
       <input type="file" id="phFile" accept="image/*" capture="user" hidden>
     </section>`);
