@@ -7,25 +7,126 @@ export const STOP = new Set(['el', 'la', 'los', 'las', 'lo', 'un', 'una', 'unos'
 
 export const WORDS_PER_PHRASE = 3;
 
+// {persona} se cambia al azar por el nombre de un jugador de la partida (fillPersona)
 export const DRAW_PHRASES = [
-  'Papá Noel en calzonas', 'Un reno comiendo salchichas', 'Reno volando borracho', 'Cuñado dormido roncando',
-  'Abuela bailando reguetón', 'Muñeco de nieve derritiéndose', 'Pavo huyendo asustado', 'Turrón con piernas corriendo',
-  'Pastor del belén dormido', 'Rey Mago en patinete', 'Camello con gafas de sol', 'Árbol de Navidad torcido',
-  'Elfo levantando pesas', 'Papá Noel en la chimenea', 'Cuñado comiendo uvas', 'Pingüino con bufanda roja',
-  'Gato tirando el árbol', 'Perro con cuernos de reno', 'Ángel tocando trompeta', 'Regalo con bomba dentro',
-  'Calcetín lleno de carbón', 'Abuelo dormido en el sofá', 'Jefe bailando conga', 'Esquiador cayendo por la montaña',
-  'Bola de nieve gigante', 'Trineo con motor cohete', 'Langostino bailando sevillanas', 'Estrella fugaz cayendo',
-  'Papá Noel en bikini', 'Reno con nariz roja', 'Cordero asado sonriendo', 'Vaca cantando villancicos',
-  'Copa de cava rota', 'Abuela ganando lotería', 'Niño tocando zambomba', 'Fantasma comiendo turrón',
-  'Mazapán haciendo yoga', 'Pavo tomando el sol', 'Dinosaurio con gorro navideño', 'Robot repartiendo regalos',
-  'Burro tirando trineo', 'Elfo enfadado gritando', 'Chimenea echando humo',
-  'Discusión política en la cena', 'Mantel manchado de vino', 'Horno quemando el pavo', 'Abuelo recibiendo calcetines',
-  'Turrón rompiendo dientes', 'Tarjeta de crédito llorando', 'Cartera vacía en enero', 'Décimo de lotería arrugado',
-  'Jersey navideño horrible', 'Dieta empieza en enero', 'Gimnasio vacío en diciembre', 'Papá Noel en paro',
-  'Papá Noel con ciática', 'Reno pidiendo vacaciones', 'Reyes Magos perdidos', 'Pastor del belén en paro',
-  'Caganer en primera fila', 'Papá Noel atascado', 'Papá Noel en chanclas', 'Reno con barriga cervecera',
-  'Árbol de Navidad ardiendo', 'Muñeco de nieve en la playa', 'Elfo dormido en el váter', 'Camello mal aparcado',
-  'Ladrillo envuelto para regalo', 'Botón del pantalón saltando',
+  // Papá Noel
+  'Papá Noel en calzoncillos',
+  'Papá Noel atascado',
+  'Papá Noel sin barba',
+  'Papá Noel sin trineo',
+  'Papá Noel en patines',
+  'Papá Noel en bikini',
+  'Papá Noel en chanclas',
+  'Papá Noel en paro',
+  'Papá Noel con ciática',
+  // Reyes Magos y belén
+  'Rey Mago en camello',
+  'Rey Mago sin corona',
+  'Los Reyes Magos perdidos',
+  'Baltasar montando en patinete',
+  'Melchor roncando en el camello',
+  'Gaspar repartiendo carbón',
+  'El camello escupiendo al rey',
+  'Un camello con gafas de sol',
+  'Un camello mal aparcado',
+  'El pastor contando ovejas',
+  'El pastor del belén dormido',
+  'El pastor del belén en huelga',
+  'El caganer en primera fila',
+  'Un ángel tocando la trompeta',
+  'Un burro tirando del trineo',
+  // Renos, elfos y duendes
+  'Un reno comiendo polvorones',
+  'Un reno comiendo salchichas',
+  'Un reno volando borracho',
+  'Un reno escapándose del trineo',
+  'Un reno estornudando purpurina',
+  'Un reno jugando a la petanca',
+  'Un reno con la nariz roja',
+  'Un reno con barriga cervecera',
+  'Un reno pidiendo vacaciones',
+  'Un elfo haciendo abdominales',
+  'Un elfo levantando pesas',
+  'Un elfo robando caramelos',
+  'Un elfo pidiendo un aumento',
+  'Un elfo gritando enfadado',
+  'Un elfo dormido en el váter',
+  'Un duende escondiendo los regalos',
+  // La familia
+  '{persona} friendo croquetas',
+  '{persona} bailando sevillanas',
+  '{persona} haciendo twerking',
+  '{persona} ganando al bingo',
+  '{persona} jugando a la Play',
+  '{persona} quemando los mantecados',
+  '{persona} abriendo los regalos',
+  '{persona} cortando el jamón',
+  '{persona} roncando en el sofá',
+  '{persona} recibiendo calcetines',
+  '{persona} resbalándose en el hielo',
+  '{persona} cantando rancheras',
+  '{persona} contando chistes',
+  '{persona} bailando reguetón',
+  '{persona} durmiéndose en misa',
+  '{persona} atragantándose con las uvas',
+  '{persona} bebiendo champán',
+  '{persona} durmiendo en la mesa',
+  '{persona} ligando en Nochevieja',
+  '{persona} disfrazándose de reno',
+  '{persona} ganando la lotería',
+  '{persona} bailando la conga',
+  'La familia cantando karaoke',
+  '{persona} espiando los regalos',
+  '{persona} robando bombones',
+  '{persona} tocando la zambomba',
+  '{persona} rompiendo los adornos',
+  // Comida
+  'El pavo huyendo del cocinero',
+  'El pavo quemándose en el horno',
+  'Un pavo tomando el sol',
+  'Un langostino saltando de la sartén',
+  'Un langostino bailando sevillanas',
+  'Un turrón huyendo de {persona}',
+  'Un cordero asado sonriendo',
+  'Un mazapán haciendo yoga',
+  'Un fantasma comiendo turrón',
+  'Una copa de cava rota',
+  'Un mantel manchado de vino',
+  // Animales y otros personajes
+  'El gato tirando el árbol',
+  'El gato jugando con el espumillón',
+  'El perro robando el turrón',
+  'Un perro con cuernos de reno',
+  'Un pingüino con bufanda roja',
+  'Una vaca cantando villancicos',
+  'Un dinosaurio con gorro navideño',
+  'Un robot repartiendo regalos',
+  'Un muñeco de nieve derritiéndose',
+  'Un muñeco de nieve en la playa',
+  // Decoración y escenas
+  'El árbol cayendo sobre {persona}',
+  'Un árbol de Navidad torcido',
+  'Un árbol de Navidad ardiendo',
+  'La estrella cayéndose del árbol',
+  'Una bola rodando por las escaleras',
+  'Una bola de nieve gigante',
+  'Una estrella fugaz cayendo',
+  'Una chimenea echando humo',
+  'Un calcetín lleno de carbón',
+  'Un regalo con una bomba dentro',
+  'Un ladrillo envuelto para regalo',
+  'Un jersey navideño horrible',
+  'Un trineo bajando la montaña',
+  'Un trineo con motor de cohete',
+  'Un esquiador perdiendo el equilibrio',
+  // Cuesta de enero
+  'Una discusión política en la cena',
+  'Una tarjeta de crédito llorando',
+  'Una cartera vacía en enero',
+  'Un décimo de lotería arrugado',
+  'La dieta empieza en enero',
+  'Un gimnasio vacío en diciembre',
+  'El botón del pantalón saltando',
 ];
 
 // minúsculas, sin tildes ni signos ("Papá" → "papa", "muñeco" → "muneco")
@@ -40,6 +141,19 @@ export function parsePhrase(text) {
     const stop = STOP.has(k);
     return stop ? { w, k, stop } : { w: w.replace(/[^\p{L}\p{N}]/gu, ''), k, stop, i: i++ };
   });
+}
+
+// "{persona} friendo croquetas" → "Paula friendo croquetas": un jugador al azar con nombre de una sola
+// palabra (para que sigan siendo 3). Sin nombres válidos, un familiar genérico ("El cuñado" = 1 palabra).
+export const PERSONA = '{persona}';
+const FAMILIARES = ['La abuela', 'El abuelo', 'El cuñado', 'La cuñada', 'El tío', 'La tía', 'El primo', 'La prima'];
+export function fillPersona(text, names = []) {
+  if (!String(text).includes(PERSONA)) return text;
+  const ok = [...new Set(names.map((n) => String(n ?? '').trim()))]
+    .filter((n) => /^[\p{L}][\p{L}'-]*$/u.test(n) && !STOP.has(key(n)) && key(n));
+  const pool = ok.length ? ok : FAMILIARES;
+  const who = pool[Math.floor(Math.random() * pool.length)];
+  return String(text).replace(PERSONA, who);
 }
 
 export const contentKeys = (text) => parsePhrase(text).filter((t) => !t.stop).map((t) => t.k);

@@ -7,7 +7,7 @@ import { TEAMS, esc } from './common.js';
 import { fitCanvas, drawStrokes, watchSketch } from './sketch.js';
 import { turnJokes, wordJoke, failJoke } from './jokes.js';
 import { voicedTpl } from './voice.js';
-import { DRAW_PHRASES, isValidPhrase, wordPoints, FAIL_PENALTY, DRAWER_BONUS, HINT_AT, pickHint, maskHtml, parsePhrase, WORDS_PER_PHRASE } from './draw-words.js';
+import { DRAW_PHRASES, isValidPhrase, fillPersona, wordPoints, FAIL_PENALTY, DRAWER_BONUS, HINT_AT, pickHint, maskHtml, parsePhrase, WORDS_PER_PHRASE } from './draw-words.js';
 
 // Orden alterno. Los equipos más pequeños repiten dibujante (desde el primero) para que todos dibujen
 // las mismas veces. Un equipo de 1 no juega: no tendría quien adivine.
@@ -92,7 +92,7 @@ export async function roundDraw(ctx) {
     await ctx.waitPlayers(teamMembers[ti].map(([id]) => id)); // se espera a quien se haya caído del equipo
     if (!isRunning()) break;
     const guessers = teamMembers[ti].filter(([id]) => id !== drawerId);
-    const prompt = pickPhrase();
+    const prompt = fillPersona(pickPhrase(), activePlayers().map(([, p]) => p.name));
     const turnId = `d${Date.now().toString(36)}${k}`;
     const common = { team: ti, turn: k + 1, turns: order.length, drawer: drawerId, drawerName: drawer.name, prompt, turnId, limitMs, guessers: guessers.map(([id]) => id) };
 
