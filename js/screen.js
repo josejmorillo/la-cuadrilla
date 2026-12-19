@@ -1,5 +1,5 @@
 // Pantalla del plató (portátil → proyector). Es la "autoridad" de la partida: publica el estado y puntúa.
-import { createNet, NET_MODE } from './net.js?v=20261213c';
+import { createNet, NET_MODE } from './net.js?v=20261219a';
 import { qrcode } from '../vendor/qrcode.mjs';
 import { sfx, unlockAudio, speak } from './sfx.js';
 import { TEAMS, OPTIONS, shuffle, roomCode, fmtMs, esc, norm } from './common.js';
@@ -771,13 +771,14 @@ async function playQuestion(i) {
   await sleep(1200);
   const { results, deltas, fastest, ranking } = score(answers, correct, limitMs, excluded);
   for (const [id, r] of Object.entries(results)) { joinRound(id); award(id, r.pts, r.ok ? (r.fast ? 'fast' : 'ok') : 'fail', null); }
-  const jokes = revealJokes(ranking.map((id) => results[id]));
+  // Comentario del presentador solo en ~1 de cada 3 preguntas (2026-12-19: con uno en cada una se hacía lento)
+  const jokes = FAST < 1 || Math.random() < 0.35 ? revealJokes(ranking.map((id) => results[id])) : [];
   publish({ phase: 'reveal', ...common, options, limitMs, correct, results, ranking, jokes, deltas, scores: scores.slice(0, settings.teams) });
   renderMiniScores();
   revealAnimation(correct, answers, results);
   await sleep(1300);
   showJoke('#joke', jokes);
-  await wait(5000);
+  await wait(jokes.length ? 3500 : 2800);
 }
 
 function collectAnswers(i, limitMs, excluded) {
@@ -892,7 +893,7 @@ function revealAnimation(correct, answers, results) {
 
 async function showBoard(isLast) {
   const teams = TEAMS.slice(0, settings.teams);
-  const joke = scoresJoke(teams.map((t, ti) => ({ name: t.name, score: scores[ti] })));
+  const joke = Math.random() < 0.5 ? scoresJoke(teams.map((t, ti) => ({ name: t.name, score: scores[ti] }))) : '';
   publish({ phase: 'scores', scores: scores.slice(0, settings.teams), last: isLast, joke });
   show('board');
   $('#boardJoke').innerHTML = '';
@@ -917,8 +918,8 @@ async function showBoard(isLast) {
   renderUseless();
   sfx.drumroll(1.2);
   await sleep(1500);
-  showJoke('#boardJoke', [joke]);
-  await wait(isLast ? 5000 : 6000);
+  showJoke('#boardJoke', joke ? [joke] : []);
+  await wait(4000);
 }
 
 // Ranking de inútiles: los jugadores con menos puntos acumulados en las preguntas (el peor arriba).

@@ -124,9 +124,9 @@
       "about": "Jose",
       "q": "¿Cuántos hermanos tiene Jose?",
       "options": [
+        "Dos",
         "Ninguno",
         "Uno",
-        "Dos",
         "Tres"
       ],
       "correct": 0
@@ -164,6 +164,83 @@
         "2024",
         "2027",
         "No se han casado, fue todo mentira"
+      ],
+      "correct": 0
+    },
+    {
+      "about": "Dani",
+      "q": "¿Cuál era el mote de Dani de pequeño?",
+      "options": [
+        "Calimero",
+        "Daniel el travieso",
+        "David el Gnomo",
+        "Boquerón"
+      ],
+      "correct": 0
+    },
+    {
+      "about": "Nancy",
+      "q": "¿Cuál fue el primer trabajo de Nancy?",
+      "options": [
+        "Auxiliar en el PTE-Unidad Comunista",
+        "Camarera en el Bar Antonio",
+        "Canguro de los hijos de la vecina",
+        "Profesora de clases particulares"
+      ],
+      "correct": 0
+    },
+    {
+      "about": "Isa",
+      "q": "¿Qué quería ser Isa de pequeña?",
+      "options": [
+        "Azafata",
+        "Peluquera",
+        "Veterinaria",
+        "Misionera"
+      ],
+      "correct": 0
+    },
+    {
+      "about": "Gemma",
+      "q": "¿Quién es sonámbula?",
+      "options": [
+        "Gemma",
+        "Paula",
+        "Mercedes",
+        "Sofía"
+      ],
+      "correct": 0
+    },
+    {
+      "about": "Isa",
+      "q": "¿Quién se hacía pis en el ascensor de pequeña?",
+      "options": [
+        "Isa",
+        "Johanna",
+        "Paula",
+        "Merche"
+      ],
+      "correct": 0
+    },
+    {
+      "about": "Isa",
+      "q": "¿Cuál es la película favorita de Isa?",
+      "options": [
+        "Los puentes de Madison",
+        "Torrente 1",
+        "Los intocables",
+        "La sirenita"
+      ],
+      "correct": 0
+    },
+    {
+      "about": "Jose",
+      "q": "¿En qué grupo tocaba José de pequeño?",
+      "options": [
+        "Guitarras del Aljarafe",
+        "Los niños de San Juan",
+        "Al Son del Sol",
+        "Ketama"
       ],
       "correct": 0
     }

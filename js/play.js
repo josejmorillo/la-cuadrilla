@@ -1,5 +1,5 @@
 // Mando en el móvil. Mide el tiempo de respuesta localmente (performance.now) para que la latencia de red no influya.
-import { createNet } from './net.js?v=20261213c';
+import { createNet } from './net.js?v=20261219a';
 import { TEAMS, OPTIONS, fmtMs, esc, norm } from './common.js';
 import { personalLine } from './jokes.js';
 import { COLORS, WIDTHS, fitCanvas, drawStrokes, watchSketch } from './sketch.js';

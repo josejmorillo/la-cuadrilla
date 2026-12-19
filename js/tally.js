@@ -200,7 +200,7 @@ function hush(ctx) {
 export const tallyVoice = () => [
   ...PYR_JOKES, ...PYR_SOLO, ...WIN_LINES, ...RECAP_JOKES, ...SHUT_UP,
   'Y ahora, la suma de todas las rondas.',
-  'Veamos cómo ha ido la ronda.', 'El mejor: {best}, «{bt}», con {bp}.', 'El menos malo: {best}, con {bp}.',
+  'El mejor: {best}, «{bt}», con {bp}.', 'El menos malo: {best}, con {bp}.',
   ' Y el peor… {worst}, con {wp}.', ' Y los peores… {worst}, con {wp}.',
   '¡Empate entre {teams}!', 'En la general, empate a {pts}.', 'En la general manda {team}, con {pts}.', 'En la general mandan {team}, con {pts}.',
 ];
@@ -284,7 +284,8 @@ export async function runTally(ctx, round, roundNo) {
   gsap.from('.t-tcol h3', { y: -80, opacity: 0, duration: 0.5, stagger: 0.12, ease: 'back.out(2)' });
   sfx.whoosh?.();
   h.sec();
-  const opening = say('Veamos cómo ha ido la ronda.');
+  // 2026-12-19: sin frase de entrada y como mucho UN chiste por recuento (la mitad de las veces ninguno)
+  const jokeAt = Math.random() < 0.5 ? (Math.random() < 0.5 ? 'pyr' : 'win') : '';
   for (let i = 0; i < most; i++) {
     perTeam.forEach((list, ti) => {
       const r = list[i];
@@ -298,9 +299,8 @@ export async function runTally(ctx, round, roundNo) {
     });
     if (h.cut) continue; // Espacio: el resto, de golpe
     if (perTeam.some((l) => l[i]?.pts < 0)) sfx.wrong(); else sfx.tick();
-    await h.nap(most > 5 ? 320 : 450);
+    await h.nap(most > 5 ? 180 : 260);
   }
-  await opening;
 
   // el mejor y el peor de la ronda (de todos los equipos), en voz alta
   const all = [...rows].sort((a, b) => b.pts - a.pts);
@@ -323,22 +323,22 @@ export async function runTally(ctx, round, roundNo) {
     if (worsts.length) tpl += worsts.length > 1 ? ' Y los peores… {worst}, con {wp}.' : ` Y el peor… {worst}, con {wp}.${wt ? ` {wt}${/[?!…]$/.test(wt) ? '' : '.'}` : ''}`;
     await say(voicedTpl(tpl, { best: best.n, bt: tags[best.pid], bp: spokenPts(best.pts), worst: listNames(worsts.map((w) => w.n)), wp: worsts.length ? spokenPts(worstPts) : '', wt }));
     const w = worsts[0];
-    await say(voicedTpl(pick(w ? PYR_JOKES : PYR_SOLO), { best: best.n, worst: w?.n, team: lower(teams[(w || best).t].name) }), { joke: true });
+    if (jokeAt === 'pyr') await say(voicedTpl(pick(w ? PYR_JOKES : PYR_SOLO), { best: best.n, worst: w?.n, team: lower(teams[(w || best).t].name) }), { joke: true });
   }
 
   // 2) los totales, a la vez
   const top = Math.max(...totals);
   const winners = teams.map((_, ti) => ti).filter((ti) => totals[ti] === top);
   const monos = (ti) => [...cols[ti].querySelectorAll('.mono')];
-  if (teams.length > 1) await say(pick(WIN_LINES), { joke: true });
-  if (!h.cut) sfx.drumroll(1.4);
+  if (teams.length > 1 && jokeAt === 'win') await say(pick(WIN_LINES), { joke: true });
+  if (!h.cut) sfx.drumroll(1.0);
   const counts = cols.map((col, ti) => {
     setMood(monos(ti), 'dance'); // bailan mientras sube su cifra
     const num = col.querySelector('.num');
     const o = { v: 0 };
-    return gsap.to(o, { v: totals[ti], duration: h.cut ? 0.3 : 1.4, ease: 'power2.out', onUpdate: () => { num.textContent = Math.round(o.v); } });
+    return gsap.to(o, { v: totals[ti], duration: h.cut ? 0.3 : 0.9, ease: 'power2.out', onUpdate: () => { num.textContent = Math.round(o.v); } });
   });
-  await h.nap(1600);
+  await h.nap(1000);
   counts.forEach((c) => c.kill());
   cols.forEach((col, ti) => {
     const num = col.querySelector('.num');
@@ -358,7 +358,7 @@ export async function runTally(ctx, round, roundNo) {
   if (teams.length > 1) await say(winners.length > 1 ? voicedTpl('¡Empate entre {teams}!', { teams: listNames(wNames.map(lower)) }) : voicedTpl('¡{team}!', { team: wNames[0] }));
 
   // 3) la general: los puntos de la ronda vuelan a la copa de su equipo, la copa se llena y la cifra sube
-  const fast = h.cut ? 0.3 : 1;
+  const fast = h.cut ? 0.3 : 0.65;
   const gens = scores.slice(0, teams.length);
   const top2 = Math.max(...gens);
   sfx.whoosh?.();
@@ -397,7 +397,7 @@ export async function runTally(ctx, round, roundNo) {
     await say(leaders.length > 1 ? voicedTpl('En la general, empate a {pts}.', { pts: spokenPts(lead) })
       : voicedTpl(`En la general manda${/^L[oa]s /.test(teams[leaders[0]].name) ? 'n' : ''} {team}, con {pts}.`, { team: lower(teams[leaders[0]].name), pts: spokenPts(lead) }));
   }
-  await h.nap(1200);
+  await h.nap(500);
   await h.quiet;
   h.end();
 }
