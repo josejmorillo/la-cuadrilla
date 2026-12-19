@@ -1,0 +1,172 @@
+{
+  "_info": "Preguntas personales del grupo Pozos. Se elige en el lobby (👥) y se suma al banco genérico. La primera opción es la correcta (se barajan al jugar).",
+  "participantes": [
+    "Mercedes",
+    "Luis",
+    "Paula",
+    "Jose",
+    "Nancy",
+    "Manu",
+    "Santi",
+    "Isa",
+    "Santi Hijo",
+    "Alba",
+    "Andrés",
+    "Johanna"
+  ],
+  "preguntas": [
+    {
+      "about": "Manu",
+      "q": "¿Qué frase repite constantemente Manu cada 25 de diciembre?",
+      "options": [
+        "¡Pon un Pozo en tu vida!",
+        "¡Si me queréis, irse!",
+        "¿Otra vez aquí?",
+        "¡Cómo me gusta el jamón!"
+      ],
+      "correct": 0
+    },
+    {
+      "about": "Carlos",
+      "q": "¿Qué se olvida Carlos de traer en Navidad?",
+      "options": [
+        "Tabaco",
+        "Jamón",
+        "Gambas",
+        "La cartera"
+      ],
+      "correct": 0
+    },
+    {
+      "about": [
+        "Manu",
+        "Estefi"
+      ],
+      "q": "¿Quién fue el último Papá Noel de los Pozo?",
+      "options": [
+        "Manu y Estefi",
+        "Borja y Reyes",
+        "Andrés y Johanna",
+        "Pedro y Noelia"
+      ],
+      "correct": 0
+    },
+    {
+      "about": "Santi Hijo",
+      "q": "¿Cómo se llama la novia de Santi Jr?",
+      "options": [
+        "Laura",
+        "Estrella",
+        "Carmen",
+        "María"
+      ],
+      "correct": 0
+    },
+    {
+      "about": [
+        "Manu",
+        "Nancy"
+      ],
+      "q": "¿Cuántos años hace que empezaron a salir Manu y Nancy?",
+      "options": [
+        "45 años",
+        "25 años",
+        "35 años",
+        "40 años"
+      ],
+      "correct": 0
+    },
+    {
+      "about": "Isa",
+      "q": "¿Cuántos años cumple Isa en 2027?",
+      "options": [
+        "65 años",
+        "67 años",
+        "30 años en cada pata",
+        "63 años"
+      ],
+      "correct": 0
+    },
+    {
+      "about": "Alba",
+      "q": "¿Dónde celebró Alba su 30 cumpleaños?",
+      "options": [
+        "Can Roca",
+        "DiverXO",
+        "El Bulli",
+        "Abac"
+      ],
+      "correct": 0
+    },
+    {
+      "about": "Luis",
+      "q": "¿Dónde vivió Luis de pequeño hasta los 8 años?",
+      "options": [
+        "Málaga",
+        "Madrid",
+        "Granada",
+        "Cádiz"
+      ],
+      "correct": 0
+    },
+    {
+      "about": "Mercedes",
+      "q": "¿A qué está enganchada Merche todas las noches?",
+      "options": [
+        "Redes sociales",
+        "Chocolate",
+        "Vino dulce",
+        "Ajedrez online"
+      ],
+      "correct": 0
+    },
+    {
+      "about": "Jose",
+      "q": "¿Cuántos hermanos tiene Jose?",
+      "options": [
+        "Ninguno",
+        "Uno",
+        "Dos",
+        "Tres"
+      ],
+      "correct": 0
+    },
+    {
+      "about": "Nancy",
+      "q": "¿Qué villancico interpreta Nancy todas las Navidades?",
+      "options": [
+        "Hacia Belén va una burra",
+        "Los peces en el río",
+        "A Belén pastores",
+        "La Macarena"
+      ],
+      "correct": 0
+    },
+    {
+      "about": "Marina",
+      "q": "¿De quién es el cumpleaños el 25 de diciembre?",
+      "options": [
+        "Marina",
+        "Marta",
+        "Johanna",
+        "Noelia"
+      ],
+      "correct": 0
+    },
+    {
+      "about": [
+        "Andrés",
+        "Johanna"
+      ],
+      "q": "¿En qué año se casaron Andrés y Johanna?",
+      "options": [
+        "2025",
+        "2024",
+        "2027",
+        "No se han casado, fue todo mentira"
+      ],
+      "correct": 0
+    }
+  ],
+  "frases": []
+}

@@ -1,5 +1,6 @@
 // Puntos claros para todas las rondas y sus animaciones comunes:
-//  · PTS: acertar +10, fallar −5, el más rápido +5 (cada ronda lo traduce a su juego).
+//  · PTS: acertar +10, fallar −5, el más rápido +5 (cada ronda lo traduce a su juego; las preguntas usan
+//    una escalera por orden de acierto: QUIZ_LADDER en screen.js).
 //  · pop(): aviso flotante "Jose +10" / "Paco −5" mientras se juega, con alguna pulla de vez en cuando.
 //  · runTally(): recuento al acabar cada ronda, equipo a equipo, en pirámide y con la cuenta en directo;
 //    después, las barras de la ronda (eje en el cero: lo negativo, hacia abajo) y el ganador.

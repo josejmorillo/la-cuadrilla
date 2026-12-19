@@ -816,6 +816,9 @@ function collectAnswers(i, limitMs, excluded) {
   });
 }
 
+// Puntos por acierto según el puesto de llegada (el último valor vale para el 6º y siguientes)
+const QUIZ_LADDER = [15, 12, 10, 9, 8, 7];
+
 function score(answers, correct, limitMs, excluded) {
   const results = {};
   const sum = [0, 0, 0];
@@ -824,7 +827,7 @@ function score(answers, correct, limitMs, excluded) {
     if (excluded.includes(id)) continue;
     const a = answers[id];
     const ok = !!a && a.c === correct && a.ms <= limitMs + 300;
-    const pts = ok ? PTS.ok : a ? PTS.fail : 0; // acertar +10 · fallar −5 · no contestar 0
+    const pts = ok ? 0 : a ? PTS.fail : 0; // aciertos: por orden de llegada (abajo) · fallar −5 · no contestar 0
     results[id] = { n: p.name, t: p.team, c: a?.c ?? null, ms: a?.ms ?? null, ok, pts };
     const st = (pstats[id] ??= { n: p.name, t: p.team, pts: 0, ok: 0, q: 0 });
     Object.assign(st, { n: p.name, t: p.team, pts: st.pts + pts, ok: st.ok + (ok ? 1 : 0), q: st.q + 1 });
@@ -832,7 +835,14 @@ function score(answers, correct, limitMs, excluded) {
     count[p.team] += 1;
   }
   const fastest = Object.entries(results).filter(([, r]) => r.ok).sort((a, b) => a[1].ms - b[1].ms).slice(0, 5);
-  if (fastest.length) { const r = fastest[0][1]; r.fast = true; r.pts += PTS.fast; pstats[fastest[0][0]].pts += PTS.fast; sum[r.t] += PTS.fast; } // +5 al más rápido
+  // Escalera por orden de llegada entre TODOS los que aciertan (de cualquier equipo): 1º +15 ⚡, 2º +12, 3º +10…
+  Object.entries(results).filter(([, r]) => r.ok).sort((a, b) => a[1].ms - b[1].ms).forEach(([id, r], k) => {
+    const pts = QUIZ_LADDER[Math.min(k, QUIZ_LADDER.length - 1)];
+    r.pts = pts;
+    r.fast = k === 0;
+    pstats[id].pts += pts;
+    sum[r.t] += pts;
+  });
   const deltas = TEAMS.slice(0, settings.teams).map((_, ti) => sum[ti]);
   // ranking completo: aciertos por velocidad, luego fallos por velocidad, luego sin respuesta
   const tier = (r) => (r.ok ? 0 : r.c !== null ? 1 : 2);
@@ -869,7 +879,7 @@ function revealAnimation(correct, answers, results) {
     sfx.correct();
     confetti({ particleCount: 80, spread: 70, origin: { y: 0.7 } });
   } else sfx.wrong();
-  // Puntos de cada uno: +10 acierto (+5 el más rápido) · −5 fallo. De vez en cuando, una pulla al que resta.
+  // Puntos de cada uno: escalera por orden de acierto (QUIZ_LADDER) · −5 fallo. De vez en cuando, una pulla al que resta.
   const shown = scored.slice(0, 9);
   const loser = shown.filter((r) => r.pts < 0);
   const joke = loser.length && !settings.voice ? maybeJoke(loser[Math.floor(Math.random() * loser.length)].n) : null;
