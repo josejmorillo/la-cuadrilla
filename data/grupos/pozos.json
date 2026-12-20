@@ -243,6 +243,75 @@
         "Ketama"
       ],
       "correct": 0
+    },
+    {
+      "about": "Paula",
+      "q": "¿Qué mote tenía Paula en su casa?",
+      "options": [
+        "Masasaurus",
+        "Princesita",
+        "Ricitos de oro",
+        "Terminator"
+      ],
+      "correct": 0
+    },
+    {
+      "about": "Johanna",
+      "q": "¿Cuál es la actividad más aventurera que ha hecho Johanna?",
+      "options": [
+        "Tirarse de un avión en paracaídas",
+        "Bucear con tiburones",
+        "Montarse en la montaña rusa más rápida del mundo",
+        "Puenting"
+      ],
+      "correct": 0
+    },
+    {
+      "about": "Johanna",
+      "q": "¿En qué NO ha trabajado Johanna?",
+      "options": [
+        "De cajera en una librería de Copenhague",
+        "Recogiendo uva en viñas de Nueva Zelanda",
+        "Limpiando váteres en albergues de Tenerife",
+        "De camarera en un bar de Soest"
+      ],
+      "correct": 0
+    },
+    {
+      "about": [
+        "Andrés",
+        "Johanna"
+      ],
+      "q": "¿Cuánto es lo máximo que han pasado Andrés y Johanna sin verse en persona?",
+      "options": [
+        "9 meses",
+        "2 semanas",
+        "1 mes",
+        "100 días"
+      ],
+      "correct": 0
+    },
+    {
+      "about": "Andrés",
+      "q": "¿A qué velocidad máxima ha conducido Andrés en una autopista normal?",
+      "options": [
+        "245 km/h",
+        "210 km/h",
+        "175 km/h",
+        "140 km/h"
+      ],
+      "correct": 0
+    },
+    {
+      "about": "Andrés",
+      "q": "¿Cuánto es lo máximo que ha pasado Andrés pedaleando en bici?",
+      "options": [
+        "8 h 40 min",
+        "120 minutos",
+        "4 h 20 min",
+        "13 horas"
+      ],
+      "correct": 0
     }
   ],
   "frases": []
